@@ -17,6 +17,7 @@ import {
   LAND,
 } from './world.js';
 import { lieIn, firm, CAP } from './pile.js';
+import { rain, lines } from './life.js';
 
 // cr crown radius at scale 1 · wet, w: the dampness it likes and how fussy it is · from: metres inland where it can stand · tol: patience in shade · seed: how far seeds travel
 export const KIND = [
@@ -26,6 +27,10 @@ export const KIND = [
   { cr: 2.7, wet: 0.9, w: 0.2, from: [12, 16], tol: 0.4, seed: 3.0, rate: 0.07, max: 1.35 }, // veil: hollows and the water's edge
   { cr: 2.4, wet: 0.32, w: 0.25, from: [22, 32], tol: 0.78, seed: 5.0, rate: 0.064, max: 1.55, high: 1 }, // antenna: dry slopes, in dark stands
 ];
+// Which fungus a root lives with decides how a mother treats her own. Parasol and antenna wear theirs like a glove, and it shields the seedlings that touch it:
+// they come up under their mothers and end in stands of one kind. In the soil under the other three the enemies of their own seed gather year after year,
+// so a child does better under a stranger, and those three stay mixed (Bennett and others, Science 2017)
+export const KIN = [0, 0, 1, 0, 1];
 const R = WALK + 18,
   CZ = 6,
   G = MAP,
@@ -65,6 +70,7 @@ export function ecology(seed) {
     const Y = lieIn(LAND.story, x, h, z);
     return (0.62 - firm(Y)) * 0.6 + 0.42 * Math.exp(-(((Y - (CAP - 3)) / 0.7) ** 2));
   };
+  const seam = lines(LAND);
   for (let j = 0; j < G; j++)
     for (let i = 0; i < G; i++) {
       const k = j * G + i,
@@ -82,7 +88,10 @@ export function ecology(seed) {
         pond * 0.45 +
         0.55 * Math.exp(-Math.max(0, bank(x, z)) * 0.3) +
         noise2(x * 0.07 + 51, z * 0.07) * 0.16 -
-        soil(x, h, z) -
+        soil(x, h, z) +
+        0.62 *
+          seam(x, z, [ring(i - 8, j, 3) - ring(i + 8, j, 3), ring(i, j - 8, 3) - ring(i, j + 8, 3)]) *
+          sstep(14, 26, -seaward(x, z)) -
         0.42 * (1 - sstep(13, 27, -seaward(x, z))); // sand lets the rain straight through
       if (seaward(x, z) < -10 && Math.hypot(x, z - CZ) < R + 6) raw.push(wet[k]);
     }
@@ -164,7 +173,10 @@ export function ecology(seed) {
   const sow = (s, x, z) => {
     if (Math.hypot(x, z - CZ) > R || !open(x, z, 1)) return;
     const f = fit(s, x, z);
-    if (r() > f * 1.3) return;
+    let own = 0;
+    for (const t of TG.near(x, z, 7))
+      if (t.sp === s && t.s > 0.55) own = Math.max(own, t.s * (1 - sstep(2.5, 7, Math.hypot(t.x - x, t.z - z))));
+    if (r() > f * 1.3 * (KIN[s] ? 0.75 + 0.9 * own : 1.08 - 0.85 * Math.min(1, own))) return;
     if (TG.some(x, z, 3.4, (t) => Math.hypot(t.x - x, t.z - z) < 0.8 + t.s * 1.35)) return;
     const t = {
       x,
@@ -337,6 +349,7 @@ export function ecology(seed) {
       }
   }
   const light = (x, z) => Math.exp(-at(can, x, z) * 1.15);
+  const green = rain(G, hg, wet, seed + 5);
   // rejection sampling: draw spots until n of them are liked
   const seek = (n, rad, like, cz = CZ) => {
     const out = [];
@@ -444,6 +457,7 @@ export function ecology(seed) {
     years: YEARS,
     moss: (x, z) => at(moss, x, z),
     fern: (x, z) => at(fern, x, z),
+    green, // how closely the ground is covered, by where the rain went: 0 bare, 1 full
     trees: T,
     dead: dead.sort((a, b) => b.y - a.y),
     wet: W,

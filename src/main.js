@@ -34,7 +34,8 @@ import {
   bakeSky,
   Field,
 } from './world.js';
-import { ecology, KIND } from './ecology.js';
+import { ecology, KIND, KIN } from './ecology.js';
+import { ghostGeo, ghostMaterial, ghosts, Worms, roofs } from './life.js';
 import { makeFar } from './far.js';
 import { herds, survey } from './herd.js';
 import { girth, treeGeos, treeMaterials, photograph, fallen, shapeOf, pack } from './trees.js';
@@ -189,6 +190,7 @@ let eco,
   mushFields,
   shade,
   litter,
+  worms,
   floor,
   night,
   trail,
@@ -380,7 +382,13 @@ async function grow() {
         tz: tilt,
         rad: 2.2 * sc,
         cy: 0.2,
-        a: [hueAt(x, z), r(), -100, 0],
+        // old enough to be eaten, damp enough for the eaters: such wood glows
+        a: [
+          hueAt(x, z),
+          r(),
+          -100,
+          log ? sstep(7, 14, age) * (1 - sstep(34, 48, age)) * sstep(0.35, 0.65, eco.wet(x, z)) : 0,
+        ],
         b: [0.6, sc, 0, 0],
       });
       wood.push(
@@ -790,7 +798,7 @@ async function grow() {
     592,
     WALK + 4,
     (x, z) => {
-      return fernOk(x, z) ? sstep(0.06, 0.55, eco.fern(x, z)) : 0;
+      return fernOk(x, z) ? sstep(0.06, 0.55, eco.fern(x, z)) * lerp(0.15, 1, eco.green(x, z)) : 0;
     },
     8,
   )) {
@@ -812,6 +820,30 @@ async function grow() {
         a: [hueAt(x, z) + 0.1 + (r() - 0.5) * 0.1, r(), 0, 0],
       });
     }
+  }
+
+  // the ones without green, in the dark where even ferns give up
+  {
+    const f = new Field(scene, soften(ghostMaterial()), [0, 1, 2].map(ghostGeo), [8, 30, 150], [2.2, 7], 30);
+    fields.push(f);
+    for (const o of ghosts(
+      eco,
+      trees,
+      (x, z) =>
+        TG.some(x, z, 3, (t) => Math.hypot(t.pos.x - x, t.pos.z - z) < t.tr + 0.12) ||
+        PG.some(x, z, 1.2, (f) => Math.hypot(f[0] - x, f[1] - z) < 0.55 * f[2]) ||
+        WG.some(x, z, 2.5, (w) => w.log && Math.hypot(w.x - x, w.z - z) < 0.6),
+      KIN,
+    ))
+      f.add({
+        kind: 'ghost',
+        pos: V(o.x, o.y - 0.01, o.z),
+        scale: o.s,
+        yaw: o.yaw,
+        rad: o.s,
+        cy: o.s * 0.5,
+        a: [o.hue, o.id, 0, 0],
+      });
   }
 
   say('Splitting the rock');
@@ -1055,14 +1087,14 @@ async function grow() {
     }
   }
   {
-    const f = new Field(
-      scene,
-      rock_.salt,
-      [caveGeo(0.15, cave.yaw, U.uMoon.value), caveGeo(0.31, cave.yaw, U.uMoon.value)],
-      [1, 1],
-      [16],
-      120,
-    );
+    const shell = [caveGeo(0.15, cave.yaw, U.uMoon.value), caveGeo(0.31, cave.yaw, U.uMoon.value)],
+      spots = rock_.roofs;
+    for (const [a, y, b] of roofs([shell[1]], (a, b) => height(...cave.out(a, b)) - cave.y, 41, 260, 0.16)) {
+      const [x, z] = cave.out(a, b);
+      if (Math.abs(a) < 2.2 && b > -1.6) spots.push([x, y + cave.y, z, sstep(-1.6, 2.6, b)]);
+    }
+    worms = new Worms(scene, spots);
+    const f = new Field(scene, rock_.salt, shell, [1, 1], [16], 120);
     fields.push(f);
     f.add({
       kind: 'rock',

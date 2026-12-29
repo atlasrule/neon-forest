@@ -274,9 +274,16 @@ export function settle(eco) {
         continue;
       }
       const L = eco.light(x, z),
-        w = eco.wet(x, z);
-      d[k + 1] = H(F(d[k + 1]) * clamp(Math.sqrt(sstep(0.08, 0.58, L)) * (1.15 - 0.35 * Math.abs(w - 0.5)), 0, 1));
-      d[k + 3] = H(Math.max(w * 0.62 + 0.42 * eco.moss(x, z), 0.95 * (1 - sstep(-0.2, 0.5, bank(x, z)))));
+        w = eco.wet(x, z),
+        v = eco.green(x, z), // between the bands and tufts that the rain has drawn the ground is bare
+        s = F(d[k + 1]);
+      d[k + 1] = H(
+        (s > 0 ? s * lerp(0.05, 1.12, v) : s) *
+          clamp(Math.sqrt(sstep(0.08, 0.58, L)) * (1.15 - 0.35 * Math.abs(w - 0.5)), 0, 1),
+      );
+      d[k + 3] = H(
+        Math.max(w * 0.62 + 0.42 * eco.moss(x, z) * lerp(0.35, 1, v), 0.95 * (1 - sstep(-0.2, 0.5, bank(x, z)))),
+      );
     }
   t.needsUpdate = true;
   once(t);

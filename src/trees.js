@@ -1530,6 +1530,8 @@ export const treeMaterial = (kind) =>
       float fur=(1.-smoothstep(.10,.27,hg))*(.35+.65*fi.b)*thick*(1.-moss); float hue=vI.x+.05*sin(vA.x*.5+vI.y*10.);
       float run=.5+.5*sin(vA.x*1.1-uTime*.35+vI.y*20.); run*=run;
       c+=pal(hue)*fur*(.001+.014*near*run*fur)*gH;
+      // foxfire: the threads that eat the wood shine by themselves, a cold green, where the bark has split and it is still damp
+      if(vI.w>.01){ float ff=smoothstep(.36,.62,n1.r+.22*(n2.g-.5)+.16*(fi.b-.5)), th=pow(1.-abs(n2.r*2.-1.),6.); c+=vec3(.055,.48,.21)*vI.w*ff*(.012+.50*fur*(.3+.7*fi.b)+.42*th*(.3+.9*fi.b*fi.b))*(.8+.2*sin(uTime*.13+vI.y*30.))*(1.-moss*.8); }
       { // touched, the cracks fill with light, hottest at the bottom; and small round spores wake on the bark around them
         float crk=1.-smoothstep(.03,.34,hg+(fi.b-.5)*.30+(n2.r-.5)*.22); crk*=crk*(.25+1.1*fi.b)*mix(.35,1.,thick); c+=(pal(hue-.04+(n1.r-.5)*.16)*crk*1.15+vec3(1.,.96,.9)*crk*crk*crk*.42+pal(hue-.04)*(.014+.10*(1.-smoothstep(.05,.6,hg))*(.4+.6*fi.b)))*vS;
 #ifdef LITE

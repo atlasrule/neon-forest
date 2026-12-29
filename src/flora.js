@@ -1082,6 +1082,10 @@ export const rockMaterial = (defs = {}, extra = {}) =>
     float sz=hard*smoothstep(.9,1.6,vP.y)*(1.-smoothstep(3.6,5.,vP.y))*side*smoothstep(.47,.60,texture2D(uNoise,vec2(run*.09+kd.z*.2,vP.y*.13)).r)*(1.-smoothstep(9.,20.,L)); if(sz>.02){ vec2 cb=comb(vec2(run,vP.y*1.25)*2.1,kd.z+9.); float pit=smoothstep(.012,.05,cb.x)*sz*(.5+.5*step(.25,cb.y)); al*=1.-.55*pit; ao*=1.-.45*pit; }
     // and just over the tide a black band of lichen, as level as the water itself
     float bl=smoothstep(.12,.35,vP.y-uTide+(n2-.5)*.2)*(1.-smoothstep(.7,1.25,vP.y-uTide+(n-.5)*.7)); al*=1.-.68*bl;
+    // over the black an orange one, as high as the spray is felt, thickest where birds sit; over that a grey, on whatever stays dry. Each in round patches that have been growing for a century
+    float hi_=vP.y-uTide+(n-.5)*1.1, sat_=smoothstep(.62,.86,N.y), pch=textureLod(uLace,vec2(run*.42+vP.x*.2*sat_,vP.y*.42+vP.z*.42*sat_),1.).b, bird=sat_*smoothstep(1.2,2.4,hi_), day=smoothstep(-.12,.25,N.y)*smoothstep(.25,.7,1.-vC);   // they live on daylight: none under a roof
+    float orange=max(smoothstep(.95,1.3,hi_)*(1.-smoothstep(1.9,3.1,hi_)),bird*.9)*smoothstep(.50,.62,n2*.55+pch*.35+.18*bird+.06), grey=smoothstep(2.2,3.4,hi_)*smoothstep(.52,.64,n*.5+pch*.5)*(1.-orange);
+    al=mix(al,vec3(.235,.112,.026)*(.6+.8*t.b)*(.7+.5*pch),orange*day*.72); al=mix(al,vec3(.150,.160,.142)*(.6+.7*t.b),grey*day*.5);
 #endif
 #endif
     al*=1.-.62*crack; ao*=1.-.30*crack;

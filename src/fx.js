@@ -71,7 +71,9 @@ export class Fx {
           // to someone who keeps still they come closer, each in its own time; one may settle on a hand
           float nr=0.; if(aS.x>.5&&fract(aS.w*13.7)<.5){ nr=smoothstep(aS.w*.55,aS.w*.55+.45,uCalm); float a=uTime*(.09+.10*aS.y)+aS.z*40., r=1.0+1.8*aS.y+.25*sin(uTime*.23+aS.w*30.); p=mix(p,uRest+vec3(cos(a)*r,-.95+1.05*fract(aS.w*7.1)+.10*sin(uTime*.7+aS.z*30.),sin(a)*r),nr*(1.-held)); }
           float ld=gl_VertexID==0?uLand.w:0.; p=mix(p,uLand.xyz,ld); nr=max(nr,ld);
-          float bl=pow(.5+.5*sin(uTime*(.5+aS.y*.3)+aS.z*6.3+(xz.x+xz.y)*.35),5.); bl=mix(bl,.75+.25*sin(uTime*2.+aS.y*50.),held); bl=mix(bl,.30+.70*pow(.5+.5*sin(uTime*1.5),2.),ld);
+          float bl=pow(.5+.5*sin(uTime*(.5+aS.y*.3)+aS.z*6.3+(xz.x+xz.y)*.35),5.);
+          // six in ten keep time together, as some kinds do: one begins, those who see it follow, so it runs through the wood as a wave; a few soft beats, then dark
+          if(aS.x>.5&&aS.z<.6){ float q=uTime+aS.y*.45-dot(xz,vec2(.8,.6))*.10, cy=mod(q,13.), be=cy/1.25; bl=be<5.?pow(sin(3.14159*fract(be)),6.)*(1.-.12*floor(be)):0.; } bl=mix(bl,.75+.25*sin(uTime*2.+aS.y*50.),held); bl=mix(bl,.30+.70*pow(.5+.5*sin(uTime*1.5),2.),ld);
           float hue=aS.x>.5?mix(.83,.75,aS.y):.42+.2*aS.y;
           vC=pal(mix(hue,.5+.4*sin(uTime*.2+aS.y),held*.4))*(aS.x>.5?.02+.75*bl:.05)*max(land,max(held,nr))*max(fade,max(held,nr))+rip(p)*.15*land;
           vec4 v=viewMatrix*vec4(p,1.); gl_Position=projectionMatrix*v; float L=-v.z; vC*=smoothstep(.15,.7,L);

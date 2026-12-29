@@ -6,6 +6,7 @@ import { noise3 } from './sculpt.js';
 import { hidden } from './herd.js';
 import { mat, soften } from './glsl.js';
 import { rockMaterial } from './flora.js';
+import { roofs } from './life.js';
 import { emerge } from './pile.js';
 import { lie, rock, relief, buttress, weather, beds, beside, comb, master } from './strata.js';
 import { rng, clamp, lerp, sstep, noise2, height, rimAt, shoreZ, LAND, Field } from './world.js';
@@ -1396,11 +1397,23 @@ export async function makeRock(scene, moon, rest) {
       return beds.get(name);
     },
     all = quarry(moon),
+    under = [],
     take = async (job, m, w = 0.3, far = 170) => {
       const o = await all.get(job);
       if (o.parts.length && !kinds.has(m)) kinds.set(m, new Quarry(scene, m, w));
-      for (const p of o.parts)
-        kinds.get(m).add({ ...p, geos: p.geos.map(cooked) }, p.rad < 9 ? 12 : 16, p.rad < 9 ? 30 : 38, far);
+      for (const p of o.parts) {
+        const geos = p.geos.map(cooked);
+        if (job.startsWith('canyon'))
+          under.push(
+            ...roofs([geos[0]], (x, z) => height(x + p.x, z + p.z), 70 + under.length, 90).map(([x, y, z]) => [
+              x + p.x,
+              y,
+              z + p.z,
+              0.35,
+            ]),
+          ); // damp and out of the wind
+        kinds.get(m).add({ ...p, geos }, p.rad < 9 ? 12 : 16, p.rad < 9 ? 30 : 38, far);
+      }
       for (const b of o.walls) bump(...b);
       hold.push(...o.ledges);
       loose.push(...o.loose);
@@ -1469,6 +1482,7 @@ export async function makeRock(scene, moon, rest) {
     fields,
     walls,
     ledges: hold,
+    roofs: under,
     salt: soften(rockMaterial({ BEDS: '', SALT: '' }, { uFall: { value: nowhere } })),
   };
 }
