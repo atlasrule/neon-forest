@@ -59,7 +59,7 @@ export function makeFar(scene) {
       /* glsl */ `varying vec3 vP,vN; varying float vL;
     void main(){ vec3 d=vP-cameraPosition; float L=length(d); d/=L; vec3 N=normalize(vN); vec4 n=texture2D(uNoise,vP.xz*.011+vP.y*.013), k=texture2D(uNoise,vP.xz*.06+vP.y*.05);
       N=normalize(N+(vec3(k.r,.5,k.b)-.5)*.7); vec3 al=mix(vec3(.022,.032,.034),vec3(.050,.052,.058),smoothstep(.25,.8,n.r+vP.y*.004*vL)*step(.5,vL)); vec3 c=al*(MOON*uMoonK*max(dot(N,uMoon)*.8+.2,0.)*2.2+textureLod(uSky,vec2(.5),6.).rgb*1.6);
-      vec3 s=textureLod(uSky,skyUV(normalize(vec3(d.x,max(d.y,.03),d.z))),3.).rgb; float f=1.-exp(-L*.0052*(.75+.7*uMist))*exp(-exp(-max(vP.y,0.)*mix(.16,.05,vL*.5))*.9); finish(mix(c,s*mix(vec3(.80,.86,.93),vec3(.93,.96,1.),vL*.5),f),1.); }`,
+      vec3 s=textureLod(uSky,skyUV(normalize(vec3(d.x,max(d.y,.03),d.z))),3.).rgb; float f=1.-exp(-L HAZE*.0052*(.75+.7*uMist))*exp(-exp(-max(vP.y,0.)*mix(.16,.05,vL*.5))*.9); finish(mix(c,s*mix(vec3(.80,.86,.93),vec3(.93,.96,1.),vL*.5),f),1.); }`,
       { side: THREE.DoubleSide },
     ),
   );
@@ -89,5 +89,6 @@ export function makeFar(scene) {
   );
   b.frustumCulled = false;
   b.renderOrder = 14;
+  b.userData.beams = true; // see post.js
   scene.add(b);
 }

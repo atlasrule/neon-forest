@@ -5,10 +5,10 @@
 //   neon   every group of glowing things by itself, with the shadows it throws, so each can be lit and put out on its own
 // Neighbouring groups are baked into different colour channels (six in all), which is how hundreds of separate lights fit into two pictures.
 import { info as about, light } from './load.js';
-import { once } from './lean.js';
+import { once, relief } from './lean.js';
 import * as THREE from 'three';
 import { U, pal } from './glsl.js';
-import { MAP, HALF, clamp, lerp, sstep, splat, glowMap, bakeGlow } from './world.js';
+import { MAP, HALF, clamp, lerp, sstep, splat, glowMap, bakeGlow, onPath } from './world.js';
 
 const CH = 6;
 // E: {x, z, s size, hue, lit() 0..1 how strongly it is lit just now}
@@ -132,6 +132,13 @@ export async function loadBake(trees, G) {
       M[i + 1] = hm[mo.d[i + 1]];
       M[i + 2] = hm[mo.d[i + 2]];
       M[i + 3] = one;
+      // the one place left in these maps says how loose the leaves lie: trodden flat on the paths, see LITTER in world.js
+      if (relief) {
+        const k = i / 4,
+          x = (((k % n) + 0.5) / n) * MAP - HALF,
+          z = ((((k / n) | 0) + 0.5) / n) * MAP - HALF;
+        M[i + 3] = H(sstep(0.5, 1.1, onPath(x, z)));
+      }
     }
     U.uOpen.value = tex(S);
     U.uBounce.value = tex(M);

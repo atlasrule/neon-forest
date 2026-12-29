@@ -191,7 +191,7 @@ const material = () =>
   void main(){ vec3 V=normalize(cameraPosition-vP), N=normalize(vN); if(!gl_FrontFacing) N=-N; float nv=max(dot(N,V),0.), body=step(vA.x,.5);
     float shaft=exp(-vA.z*vA.z*90.)*(1.-body), barb=.5+.5*sin((vA.y*46.+abs(vA.z)*7.)), fine=1.-smoothstep(3.,9.,distance(vP,cameraPosition));
     vec3 al=mix(vec3(.011,.012,.016),vec3(.026,.025,.028),mix(.4+.35*vA.w,.5-.5*vA.z,body))*(1.-.30*(1.-body)*smoothstep(.55,1.,vA.y)); al*=1.+fine*((barb-.5)*.35+shaft*.5);
-    float cov=(1.-body)*step(.6,abs(vA.z))*step(abs(vA.z),.64); al*=1.-cov*(.45+.35*(.5+.5*sin(vD*120.+vA.y*30.))); vec3 c=al*(night(vP,N)+lamps(vP,N)*2.); c+=MOON*uMoonK*.030*pow(max(dot(-V,uMoon),0.),3.)*(1.-body)*(.6+.4*vA.y)+MOON*uMoonK*.008*pow(1.-nv,3.);     // moonlight through a spread wing
+    float cov=(1.-body)*step(.6,abs(vA.z))*step(abs(vA.z),.64); al*=1.-cov*(.45+.35*(.5+.5*sin(vD*120.+vA.y*30.))); al=fair(al,1.); vec3 c=al*(night(vP,N)+lamps(vP,N)*2.); c+=MOON*uMoonK*.030*pow(max(dot(-V,uMoon),0.),3.)*(1.-body)*(.6+.4*vA.y)+MOON*uMoonK*.008*pow(1.-nv,3.);     // moonlight through a spread wing
     float g=vI.y; if(g>.003){ float ed=smoothstep(.45,1.,abs(vA.z))*(1.-body), run=.5+.5*sin(vD*13.-uTime*2.1+vA.y*3.); vec3 q=pal(vI.x+.45*vD+.10*vA.y+uTime*.012);
       c+=q*g*(ed*(.18+.42*run)+shaft*.50+(1.-body)*(.030+.10*vA.y*vA.y*run)+body*(.03+.30*pow(1.-nv,2.5))); }     // what the mushroom shows: the light that runs in every quill
     finish(mist (c,vP),1.); }`,

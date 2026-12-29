@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mat, U } from './glsl.js';
 import { rng, clamp, lerp, sstep } from './world.js';
+import { NIGHT } from './lean.js';
 
 // right ascension (h), declination (deg), magnitude, colour index B-V
 const CAT =
@@ -142,7 +143,8 @@ export function makeSky(scene, renderer) {
     ph = full * 2 * Math.PI,
     lit = (1 - Math.cos(ph)) / 2,
     sun = new THREE.Vector3(Math.sin(ph), 0, -Math.cos(ph)).applyAxisAngle(new THREE.Vector3(0, 0, 1), 0.38);
-  U.uMoonK.value = 0.7 * (0.6 + 0.4 * lit);
+  U.uMoonS.value = 0.7 * (0.6 + 0.4 * lit);
+  U.uMoonK.value = U.uMoonS.value * NIGHT.moon;
 
   // ---------- the painted sky: rgb light, a how much starlight gets through ----------
   const N = 640,
@@ -165,7 +167,7 @@ export function makeSky(scene, renderer) {
       uNoise: U.uNoise,
       uMoon: U.uMoon,
       uDream: U.uDream,
-      uMoonK: U.uMoonK,
+      uMoonK: U.uMoonS,
       uMist: U.uMist,
       uMW: { value: galaxy },
       uGal: gal,
@@ -221,7 +223,13 @@ export function makeSky(scene, renderer) {
 #ifndef LITE
  if(in_>0.){ vec3 lo=milky(d,3.); fine=(milky(d,0.)-lo)*in_; }
 #endif
- vec3 c=aura(max(s.rgb+fine*(.135+.08*uDream+.10*uTrip)*s.a,0.),d,40.); if(uTrip>.02) c+=bloom(d)*s.a; finish(c,1.); }`,
+ vec3 c=aura(max(s.rgb+fine*(.135+.08*uDream+.10*uTrip)*s.a,0.),d,40.);
+#ifdef REAL
+ if(uTrip>.02) c+=bloom(d)*s.a*NEON;                            // the scale of everything that glows, see glsl.js
+#else
+ if(uTrip>.02) c+=bloom(d)*s.a;
+#endif
+ finish(c,1.); }`,
       { side: THREE.BackSide, depthWrite: false },
       { uMW: { value: galaxy }, uGal: gal },
     ),
@@ -288,6 +296,9 @@ export function makeSky(scene, renderer) {
       float glare=1.-.80*smoothstep(.93,.999,dot(d,uMoon));
       float e=f*7.5*tw*(1.+uDream*.6+min(near,1.)*1.2)*smoothstep(.0,.25,cloud)*glare*smoothstep(0.,.02,d.y); vC=tint*split*ext*e;
       gl_Position=projectionMatrix*viewMatrix*vec4(d*480.+cameraPosition,1.); gl_Position.z=gl_Position.w*.99999; if(d.y<0.||e<.004) gl_Position=vec4(0.,0.,-9.,1.);
+#ifdef TAA
+      if(uTaa>.5&&dot(d,uMoon)>.99975) gl_Position=vec4(0.,0.,-9.,1.);          // drawn after the moon there, so the ones behind it must go
+#endif
       vS=2.2+1.7*pow(e*ext.g*2.,.42); vS=min(vS,15.)*uPx; gl_PointSize=max(vS*2.,4.); vS=max(vS,2.); }`,
       // The eye blurs every star the same way: a small core, and wings that fall off as the cube of the distance. A bright star looks bigger
       // only because more of its wings rise above the dark. The core is summed exactly over each pixel, so it neither crawls nor blinks as your head moves.
@@ -300,6 +311,7 @@ export function makeSky(scene, renderer) {
   ); // the core burns white, the colour lives in the wings
   stars.frustumCulled = false;
   stars.renderOrder = 8.5;
+  stars.userData.sky = true; // see post.js
   scene.add(stars);
 
   // ---------- threads between the stars: each bright one reaches for its two nearest, and light walks along them ----------
@@ -372,10 +384,10 @@ export function makeSky(scene, renderer) {
       if(r<1.02){ vec2 p=vU/max(1.,r+.001); vec3 n=vec3(p,sqrt(max(1.-dot(p,p),0.))); vec4 t=texture2D(uLuna,p/1.02*.5+.5); float rim=smoothstep(.10,.48,n.z); vec3 m=normalize(n-vec3((t.rg-.5)*1.15*rim,0.));   // relief rests at the limb, where one pixel holds a hundred craters
         float m0=max(dot(m,uSun),0.)*smoothstep(-.02,.06,dot(n,uSun)), li=2.*m0/(m0+max(n.z,.12)); li=min(li,1.25)*mix(1.,mix(.78,1.,sqrt(n.z)),.8);      // dust scatters straight back, so the limb darkens only gently
         vec3 al=mix(vec3(.66,.67,.70),vec3(1.,.975,.93),t.b)*t.b*t.b*.72; c=al*(li*.95+.008); float am=1./(max(uMoon.y,0.)+.05); c*=exp(-vec3(.03,.06,.11)*(am-1.)); c*=disc; }
-      float q=max(r-1.,0.); float halo=(exp(-q*2.2)*.0018+exp(-q*6.)*.0050)*uMoonK*(1.-smoothstep(1.6,3.9,r));
+      float q=max(r-1.,0.); float halo=(exp(-q*2.2)*.0018+exp(-q*6.)*.0050)*uMoonS*(1.-smoothstep(1.6,3.9,r));
       c+=vec3(.62,.70,.86)*halo;
       // corona: when thin cloud crosses the moon its droplets spread the light into soft rings, blue inside, rust outside
-      float cloud=1.-smoothstep(.35,.92,textureLod(uSky,skyUV(uMoon),1.).a/exp(-.16/(max(uMoon.y,0.)+.028))); vec3 x=(r-1.)/vec3(1.55,1.38,1.22); vec3 ring=exp(-x*x*1.5)*.55+exp(-pow((x-1.75)/.34,vec3(2.)))*.16; c+=ring*vec3(1.,.97,.93)*cloud*.022*uMoonK*(1.-disc)*(1.-smoothstep(3.0,3.9,r)); finish(c,disc); }`,
+      float cloud=1.-smoothstep(.35,.92,textureLod(uSky,skyUV(uMoon),1.).a/exp(-.16/(max(uMoon.y,0.)+.028))); vec3 x=(r-1.)/vec3(1.55,1.38,1.22); vec3 ring=exp(-x*x*1.5)*.55+exp(-pow((x-1.75)/.34,vec3(2.)))*.16; c+=ring*vec3(1.,.97,.93)*cloud*.022*uMoonS*(1.-disc)*(1.-smoothstep(3.0,3.9,r)); finish(c,disc); }`,
       {
         transparent: true,
         depthWrite: false,
@@ -414,6 +426,7 @@ export function makeSky(scene, renderer) {
   );
   sm.frustumCulled = false;
   sm.renderOrder = 8.6;
+  sm.userData.quick = true; // see post.js
   scene.add(sm);
   let si = 0,
     next = 40;

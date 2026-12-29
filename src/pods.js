@@ -117,13 +117,17 @@ export const podMaterial = () =>
       vec4 t=texture2D(uNoise,vec2(vA.z*.6+vA.w*3.,vA.y*1.1));
       vec4 s=texture2D(uSkin,vec2(vA.z*.55+vA.w*3.,vA.y*1.5)), fb=texture2D(uNoise,vec2(vA.z*2.6+vA.w*5.,vA.y*.35)); vec3 M=normalize(N+(vec3(s.r,.5,s.g)-.5)*.9);
       vec3 al=mix(vec3(.080,.058,.044),pal(hue)*.045+vec3(.040,.052,.030),.30+.45*t.r)*(.45+.75*s.b)*(.7+.6*fb.r); al=mix(al,vec3(.15,.12,.10),smoothstep(.80,1.,vA.y)*.6+smoothstep(.12,0.,vA.y)*.5);
-      float fm=form(vP,M,V); vec3 skin=al*(nightS(vP,M,1.,fm)*2.8+lamps(vP,M)*2.4+night(vP,-M)*.3)*s.a*mix(.35,1.,smoothstep(0.,.35,vA.y))*(1.-.5*smoothstep(.55,1.,abs(vA.z)))+gloss(vP,M,V,.46,.035)*.5;
+      float fm=form(vP,M,V); vec3 skin=al*(nightS(vP,M,1.,fm)*2.8+lamps(vP,M)*2.4+night(vP,-M)*.3)*s.a*mix(.35,1.,smoothstep(0.,.35,vA.y))*(1.-.5*smoothstep(.55,1.,abs(vA.z))); skin=over(skin,gloss(vP,M,V,.46,.035),.5);
       vec3 out_=skin+pal(hue)*(vn*vn*.050+mid*.010+rim*rim*.020)*(.5+.5*op+ex);
       vec3 in_=skin*.4+cosmos(vL*1.4+vA.w,-V,hue)*(.08+.30*op)*(1.-.5*vA.y)+pal(hue+.08)*(vn*.34+mid*.18+rim*.24)*(.07+.7*op)+vec3(1.,.97,.95)*vn*vn*op*.10+pal(hue)*.12*op*exp(-vA.y*3.2);
       float glowThrough=op*.10+.014*(1.-op)*(.5+.5*sin(uTime*.7+vI.y*30.)); 
       c=mix(out_+pal(hue+.05)*glowThrough*exp(-pow((vA.y-.35)*2.6,2.)),in_,ins)+pal(hue)*ex*(.10+.4*vn); }
-    else if(vA.x<1.5){ float nv=max(dot(N,V),0.); c=cosmos(N*.6+vP*.3,-V*1.3+N*.4,hue)*(.25+.75*op)+pal(hue)*pow(1.-nv,2.)*(.12+.45*op)+pal(hue+.1)*pow(nv,4.)*.18*op+pal(hue)*ex*.6; }
-    else { if(!gl_FrontFacing) N=-N; vec4 t=texture2D(uNoise,vP.xz*.9+vP.y*.5); vec3 al; vec4 k=texture2D(uBark,vec2(vA.z*1.0,vA.y*1.6+vA.w*3.)); float top=max(N.y,0.); N=normalize(N+(vec3(k.r,k.g,k.r)-.5)*vec3(1.2,.6,1.2)); al=mix(vec3(.035,.026,.026),vec3(.135,.108,.100),k.b)*(.6+.7*t.r); al=mix(al,vec3(.024,.055,.026)*(.4+1.2*k.b),smoothstep(.45,.6,t.r+.1*k.b)*top); c=al*(night(vP,N)*2.8+lamps(vP,N)*2.6)*k.a+gloss(vP,N,V,.6,.03)*.4*k.a; float run=vA.x>2.5?pow(.5+.5*sin(vA.y*7.+uTime*.7+vA.w*30.),6.)*(1.-k.b)*.6:0.; c+=pal(hue)*(smoothstep(.6,.95,texture2D(uNoise,vec2(vA.z,vA.y*.6)+vA.w).a)*.10+run*.22)*(.35+op+ex); }
+    else if(vA.x<1.5){ float nv=max(dot(N,V),0.); c=cosmos(N*.6+vP*.3,-V*1.3+N*.4,hue)*(.25+.75*op)+pal(hue)*pow(1.-nv,2.)*(.12+.45*op)+pal(hue+.1)*pow(nv,4.)*.18*op+pal(hue)*ex*.6;
+#ifdef REAL
+      c*=NEON*2.;                                            // the lamp in the flower; the light around it would allow more, but then it bleaches to white
+#endif
+    }
+    else { if(!gl_FrontFacing) N=-N; vec4 t=texture2D(uNoise,vP.xz*.9+vP.y*.5); vec3 al; vec4 k=texture2D(uBark,vec2(vA.z*1.0,vA.y*1.6+vA.w*3.)); float top=max(N.y,0.); N=normalize(N+(vec3(k.r,k.g,k.r)-.5)*vec3(1.2,.6,1.2)); al=mix(vec3(.035,.026,.026),vec3(.135,.108,.100),k.b)*(.6+.7*t.r); al=mix(al,vec3(.024,.055,.026)*(.4+1.2*k.b),smoothstep(.45,.6,t.r+.1*k.b)*top); c=over(al*(night(vP,N)*2.8+lamps(vP,N)*2.6)*k.a,gloss(vP,N,V,.6,.03),.4*k.a); float run=vA.x>2.5?pow(.5+.5*sin(vA.y*7.+uTime*.7+vA.w*30.),6.)*(1.-k.b)*.6:0.; c+=pal(hue)*(smoothstep(.6,.95,texture2D(uNoise,vec2(vA.z,vA.y*.6)+vA.w).a)*.10+run*.22)*(.35+op+ex); }
     c+=vR*(.10+.2*pow(1.-max(dot(N,V),0.),2.)); finish(mist(c,vP),1.); }`,
     { side: THREE.DoubleSide },
     { uSkin: U.uSkin, uBark: U.uBark },

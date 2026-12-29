@@ -62,12 +62,22 @@ export function makeWater(scene) {
       float amp=mix(mix(.24,.55,rif),.06,pool); vec2 sl=(g*m2.x+f*m2.y)*amp; vec3 N=normalize(vec3(sl.x,1.,sl.y)), r=reflect(-V,N); r.y=max(r.y,.04);
       float hh=max(vP.y-textureLod(uHgt,wuv(vP.xz),0.).r,0.), deep=sat(hh/.34), fr=.03+.97*pow(1.-max(dot(N,V),0.),5.), seen=mix(.30,1.,smoothstep(.12,.75,textureLod(uOpen,wuv(vP.xz+r.xz/max(r.y,.12)*4.),1.2).b));
       vec3 nl=night(vP,N); float sh=gSh; vec3 sk=textureLod(uSky,skyUV(r),1.).rgb;
-      vec3 c=mix(vec3(.022,.024,.022),vec3(.004,.010,.013),deep)*nl*1.5+lamps(vP,N)*.02+textureLod(uGlow,wuv(vP.xz),1.5).rgb*.05*(.3+fr);
-      vec3 mo=glossK(vP,N,V,mix(.10,.17,rif),.03,sh)*seen; float crest=smoothstep(.30,.95,.5+dot(m2,vec2(1.9,1.4))); c+=(sk*(fr*2.4+.22)+vec3(.030,.042,.058)*(fr*.9+.18)*(.20+1.6*crest))*seen*mix(1.,.55,pool)+mo*1.25/(1.+dot(mo,vec3(.6)));
+      vec3 c=mix(vec3(.022,.024,.022),vec3(.004,.010,.013),deep)*nl*1.5+lamps(vP,N)*.02;
+#ifdef REAL
+      vec3 mo=glossK(vP,N,V,mix(.14,.20,rif),.03,sh); gS=mo; gN=N;
+#else
+      c+=textureLod(uGlow,wuv(vP.xz),1.5).rgb*.05*(.3+fr); vec3 mo=glossK(vP,N,V,mix(.10,.17,rif),.03,sh)*seen;
+#endif
+      float crest=smoothstep(.30,.95,.5+dot(m2,vec2(1.9,1.4))); c+=(sk*(fr*2.4+.22)+vec3(.030,.042,.058)*(fr*.9+.18)*(.20+1.6*crest))*seen*mix(1.,.55,pool)+mo*1.25/(1.+dot(mo,vec3(.6)));
+#ifdef REAL
+      c+=mo-mo*1.25/(1.+dot(mo,vec3(.6)));                   // nothing holds the moon down here
+#endif
       float fk=texture2D(uNoise,vP.xz*2.3+f*t*-.05).a, foam=smoothstep(.03,.10,vW.z)*(1.-pool)*smoothstep(.56,.80,A.r*.5+B.r*.5+(fk-.5)*.55+(1.-e)*.08)*(1.-.75*smoothstep(5.,18.,L)); c+=vec3(.24,.27,.30)*nl*foam*.75;
       if(pool>.5&&L<40.) c+=sparkle(vP.xz,normalize(V.xz+1e-4),abs(V.y),L,.0006,0.)*.55;
       c+=rip(vP)*.10*(.3+fr); a*=mix(1.,smoothstep(.0,.035,hh),pool); finish(mistR(c,vP),a*clamp(mix(mix(.66,.94,deep),mix(.40,.88,deep),pool)+fr*.5+foam*.4,0.,1.)); }`,
       { transparent: true, depthWrite: false, side: THREE.DoubleSide },
+      {},
+      { WAVES: '' },
     ),
   );
   m.frustumCulled = false;
@@ -181,7 +191,7 @@ function life(scene) {
       void main(){ vec3 e=iO.xyz-uHead; float shy=1.-smoothstep(1.0,2.4,length(e.xz)); for(int i=0;i<2;i++){ vec3 h=iO.xyz-uHandP[i].xyz; shy=max(shy,exp(-dot(h,h)*8.)); } float dir=iQ.w<.5?-1.:1., t=uTime*(.16+.10*iQ.x)+.25*sin(uTime*.31+iQ.y*30.)+iQ.z*6.283+shy*.5, a=t*dir, R=iO.w*(1.+.35*sin(uTime*.23+iQ.x*50.))*mix(1.,1.25,shy);
         vec2 c=vec2(cos(a),sin(a))*R*vec2(1.,.75+.25*iQ.y), f=normalize(vec2(-sin(a),cos(a)*(.75+.25*iQ.y))*dir), g=vec2(-f.y,f.x); vec3 p=position*.052*(.7+.6*iQ.y); float wag=sin(uTime*(6.+5.*shy)+iQ.z*30.-aA.x*4.)*.010*aA.x*aA.x; vP=vec3(iO.x+c.x-f.x*p.z+g.x*(p.x+wag),iO.y+p.y+.012*sin(uTime*.5+iQ.x*20.),iO.z+c.y-f.y*p.z+g.y*(p.x+wag)); vN=normalize(vec3(g.x*position.x*2.,position.y,g.y*position.x*2.)); vT=position.y; if(length(e.xz)>12.){ gl_Position=vec4(0.,0.,2.,1.); return; } gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
         /* glsl */ `varying vec3 vP,vN; varying float vT;
-      void main(){ vec3 N=normalize(vN), V=normalize(cameraPosition-vP); vec3 a=mix(vec3(.10,.105,.10),vec3(.030,.036,.032),smoothstep(-.06,.08,vT)); vec3 c=a*night(vP,N)*2.6+gloss(vP,N,V,.35,.05)*.5; finish(mist(c,vP),1.); }`,
+      void main(){ vec3 N=normalize(vN), V=normalize(cameraPosition-vP); vec3 a=mix(vec3(.10,.105,.10),vec3(.030,.036,.032),smoothstep(-.06,.08,vT)); vec3 c=over(a*night(vP,N)*2.6,gloss(vP,N,V,.35,.05),.5); finish(mist(c,vP),1.); }`,
         { side: THREE.DoubleSide },
       ),
     );

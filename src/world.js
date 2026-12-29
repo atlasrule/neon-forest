@@ -1,6 +1,6 @@
 // Terrain, tileable noise atlas, placement and the baked neon bounce-light map.
 import { byKind } from './trees.js';
-import { lean, once } from './lean.js';
+import { lean, once, relief } from './lean.js';
 import * as THREE from 'three';
 import { U, mat, pal } from './glsl.js';
 import { carve } from './land.js';
@@ -424,6 +424,58 @@ export function splat(x, z, radius, hue, power) {
     }
 }
 export const glowMap = () => [glow, GN];
+function closer(e, M) {
+  const N = M * 4,
+    q = GN / N,
+    b = new Float32Array(N * N),
+    o = new Uint16Array(N * N * 4),
+    H = THREE.DataUtils.toHalfFloat,
+    F = THREE.DataUtils.fromHalfFloat,
+    K = [];
+  for (let y = -2; y < 3; y++)
+    for (let x = -2; x < 3; x++) if (x || y) K.push([y * N + x, x / Math.hypot(x, y), y / Math.hypot(x, y)]);
+  for (let j = 0; j < GN; j++)
+    for (let i = 0; i < GN; i++) {
+      const k = (j * GN + i) * 3;
+      b[((j / q) | 0) * N + ((i / q) | 0)] += (glow[k] + glow[k + 1] + glow[k + 2]) / q / q;
+    }
+  const far = (i, j, c) => F(e[(clamp(j, 0, M - 1) * M + clamp(i, 0, M - 1)) * 4 + c]);
+  for (let j = 0; j < N; j++)
+    for (let i = 0; i < N; i++) {
+      const k = j * N + i;
+      let x = 0,
+        z = 0,
+        m = 1e-3;
+      if (i > 1 && j > 1 && i < N - 2 && j < N - 2)
+        for (const [d, a, c] of K) {
+          const v = b[k + d];
+          x += v * a;
+          z += v * c;
+          m += v;
+        }
+      x *= 2.6 / m;
+      z *= 2.6 / m;
+      const l = Math.hypot(x, z),
+        u = 1 / Math.max(l, 1),
+        w = 1 - Math.min(l * 2, 1),
+        s = (i + 0.5) / 4 - 0.5,
+        t = (j + 0.5) / 4 - 0.5,
+        i0 = Math.floor(s),
+        j0 = Math.floor(t);
+      const [fx, fz] = [0, 1].map((c) =>
+        lerp(
+          lerp(far(i0, j0, c), far(i0 + 1, j0, c), s - i0),
+          lerp(far(i0, j0 + 1, c), far(i0 + 1, j0 + 1, c), s - i0),
+          t - j0,
+        ),
+      );
+      o[k * 4] = H(fx);
+      o[k * 4 + 1] = H(fz);
+      o[k * 4 + 2] = H(x * u + fx * w);
+      o[k * 4 + 3] = H(z * u + fz * w);
+    }
+  return [o, N];
+}
 export function bakeGlow() {
   const d = new Uint16Array(GN * GN * 4),
     H = THREE.DataUtils.toHalfFloat;
@@ -471,7 +523,9 @@ export function bakeGlow() {
       e[k + 1] = H((gz / m) * 2.6);
       e[k + 3] = H(1);
     }
-  const t2 = new THREE.DataTexture(e, M, M, THREE.RGBAFormat, THREE.HalfFloatType);
+  // 1.9 m to a dot says where the neon is from afar, but not on which side of a leaf beside it. For the ground the same is asked again of dots a quarter as wide; where that finds nothing the first answer stands. Trunks and caps keep the first: they stand in the middle of it
+  const D = relief ? closer(e, M) : [e, M];
+  const t2 = new THREE.DataTexture(D[0], D[1], D[1], THREE.RGBAFormat, THREE.HalfFloatType);
   t2.magFilter = t2.minFilter = THREE.LinearFilter;
   t2.needsUpdate = true;
   U.uGlowD.value = once(t2);
@@ -810,6 +864,26 @@ class Net {
 // what travels through the net when a cap is touched: place, moment, hue · the glade that answers only to stillness: place, size, how awake
 export const PULSE = { value: [0, 1, 2].map(() => new THREE.Vector4(0, 0, -99, 0)) },
   GLADE = { value: new THREE.Vector4(0, 0, 1, 0) };
+// The litter as a shape: what the leaves look like and how high they lie come from the same two turned copies of the baked pile, by the same rule. Whoever draws the ground
+// or stands on it asks here. Fine where you stand, only the broad heaps from 2.6 m on, flat from 3.6 m; and flat on sand, on paths, in puddles and, nearly, under a meadow
+const PILE = 0.055; // metres from the lowest to the highest the map can say; what it does say is about 3 cm
+export const LITTER = /* glsl */ `
+  void copies(vec2 x,out vec2 p1,out vec2 p2){ vec2 fx=x; if(uTrip>.01){ vec4 fw=textureLod(uNoise,x*.13+uTime*.0030,4.5); fx+=(fw.rb-.5)*.85*uTrip+uFlow*vec2(.35,.2); } p1=fx*.92; p2=rot(1.13)*fx*.76+.37; }
+  float which(float a,float b,float n){ return smoothstep(-.10,.10,(b-a)*.8+(n-.5)*1.4); }
+  float heap(vec2 p1,vec2 p2,float n,float l){ float a=textureLod(uFloor,p1,l).b, b=textureLod(uFloor,p2,l).b; return mix(a,b,which(a,b,n))-.43; }
+  float loose(vec2 x,vec4 H){ return ${PILE}*smoothstep(7.,12.,H.b)*(1.-.8*smoothstep(.12,.55,H.g))*textureLod(uBounce,wuv(x),0.).a; }
+  float soggy(vec2 x,vec4 H){ float w=puddle(x,H,1.); if(w>0.){ const float e=.18; float dx=textureLod(uHgt,wuv(x-vec2(e,0.)),0.).r-textureLod(uHgt,wuv(x+vec2(e,0.)),0.).r, dz=textureLod(uHgt,wuv(x-vec2(0.,e)),0.).r-textureLod(uHgt,wuv(x+vec2(0.,e)),0.).r; w=puddle(x,H,2.*e/sqrt(dx*dx+4.*e*e+dz*dz)); } return w; }
+  // metres above the land
+  float lay(vec2 x,vec4 H){ vec2 d=abs(x-uHead.xz); float q=max(d.x,d.y), ed=1.-smoothstep(3.0,3.6,q); if(ed<=0.) return 0.;
+    vec2 p1,p2; copies(x,p1,p2); return mix(heap(p1,p2,textureLod(uNoise,x*.21,0.).r,mix(3.7,6.,smoothstep(1.6,2.6,q)))*loose(x,H),-.012,soggy(x,H))*ed; }
+`;
+// What is finer than the mesh is found along the line of sight: 8 steps through the 12 mm around it, and no sharper than 6 mm: a leaf followed to its very rim tears. Only where a leaf is looked up moves, never the depth: what is left between the mesh and the leaf is millimetres
+const DELVE = /* glsl */ `
+  vec2 delve(vec3 p,vec3 v,vec3 n,float n1,float l){ vec4 H=textureLod(uHgt,wuv(p.xz),0.); float k=loose(p.xz,H)*(1.-puddle(p.xz,H,n.y)); if(k<.002) return vec2(0.);
+    const float A=.006; vec2 p1,p2; copies(p.xz,p1,p2); float y=p.y-H.r, c=max(dot(v,n)/n.y,.40), s=-A/c, ds=2.*A/c/8., was=0.; mat2 r=rot(1.13);
+    for(int i=0;i<=8;i++){ vec2 x=-v.xz*s; float f=heap(p1+x*.92,p2+r*x*.76,n1,l)*k-(y-s*c); if(f>=0.){ if(i>0) s-=ds*f/max(f-was,1e-5); break; } was=f; if(i<8) s+=ds; }
+    return -v.xz*s; }
+`;
 // ---------- ground: a wide mesh for the land, and a fine one that follows you with every leaf and root in relief ----------
 export function makeGround(myc, COSMOS) {
   const n = 288,
@@ -844,8 +918,8 @@ export function makeGround(myc, COSMOS) {
     COSMOS +
     /* glsl */ `
     varying vec3 vP, vN;
-    uniform sampler2D uMyc, uFloor, uFloorC, uSand, uSkin; uniform vec2 uCirc; uniform vec4 uPulse[3], uGlade;
-    void main(){
+    uniform sampler2D uMyc, uFloor, uFloorC, uSand, uSkin; uniform vec2 uCirc; uniform vec4 uPulse[3], uGlade;${relief ? LITTER + DELVE : ''}
+    void main(){${relief ? '\n#ifdef REAL\n      gLow=1.;\n#endif' : ''}
       float u=-(shoreZ(vP.x)-vP.z);                 // metres inland
       vec3 V=cameraPosition-vP; float L=length(V); V/=L;
       float forest=smoothstep(6.,11.,u+ (texture2D(uNoise,vP.xz*.04).r-.5)*7.);
@@ -858,7 +932,13 @@ export function makeGround(myc, COSMOS) {
       // the same pile by the same rule; only the colour that shows is read, and none of it out on the sand
       float pick=0.; vec4 fl=vec4(.5,.5,.4,1.), fc=vec4(.3); if(forest>.004){ vec4 f1=texture2D(uFloor,p1,.7), f2=texture2D(uFloor,p2,.7); pick=smoothstep(-.10,.10,(f2.b-f1.b)*.8+(n1.r-.5)*1.4); fl=mix(f1,f2,pick); fc=pick<.01?texture2D(uFloorC,p1,.7):pick>.99?texture2D(uFloorC,p2,.7):mix(texture2D(uFloorC,p1,.7),texture2D(uFloorC,p2,.7),pick); }
 #else
-      vec4 f1=texture2D(uFloor,p1,.7), f2=texture2D(uFloor,p2,.7), c1=texture2D(uFloorC,p1,.7), c2=texture2D(uFloorC,p2,.7);
+${
+  relief
+    ? `      vec2 ax=dFdx(p1)*1.62, ay=dFdy(p1)*1.62, bx=dFdx(p2)*1.62, by=dFdy(p2)*1.62;      // where one leaf ends and the next begins the place jumps; how blurred it is must not
+      if(L<3.&&forest>.01){ vec2 s=delve(vP,V,N0,n1.r,max(log2(max(length(ax),length(ay))*1024.),2.5))*(1.-smoothstep(2.,3.,L)); p1+=s*.92; p2+=rot(1.13)*s*.76; }
+      vec4 f1=textureGrad(uFloor,p1,ax,ay), f2=textureGrad(uFloor,p2,bx,by), c1=textureGrad(uFloorC,p1,ax,ay), c2=textureGrad(uFloorC,p2,bx,by);`
+    : `      vec4 f1=texture2D(uFloor,p1,.7), f2=texture2D(uFloor,p2,.7), c1=texture2D(uFloorC,p1,.7), c2=texture2D(uFloorC,p2,.7);`
+}
       float pick=smoothstep(-.10,.10,(f2.b-f1.b)*.8+(n1.r-.5)*1.4); vec4 fl=mix(f1,f2,pick), fc=mix(c1,c2,pick);
 #endif
 
@@ -877,20 +957,33 @@ export function makeGround(myc, COSMOS) {
       vec2 sw=swash(vP.x,uTime); float lvl=sw.x+uTide; float wet=(1.-forest)*(1.-smoothstep(.14,.42,vP.y-uTide));
       vec3 sand=mix(vec3(.150,.132,.140),vec3(.040,.040,.050),wet)*(.6+.55*sd.b)*(.75+.5*sd2.b); vec2 sm=((sd.rg-.5)*(.35+1.3*smoothstep(.35,.65,n1.r))*(1.-wet*.75)+(sd2.rg-.5)*.6*(1.-far));
       vec3 alb=mix(sand,falb,forest); vec2 m=mix(sm*vec2(1.,-1.)*.36,fm*.78,forest)*mix(1.25,.55,far); float ao=mix(mix(1.,sd.a,.6),fao,forest);
-      float pu=puddle(vP.xz,hg,N0.y), pool=smoothstep(.35,.62,pu-(fl.b-.42)*.55*(1.-far)), soak=smoothstep(0.,.35,pu); alb*=1.-.45*soak*(1.-pool*.3);
+      float pu=puddle(vP.xz,hg,N0.y), pool=smoothstep(.35,.62,pu-(fl.b-.42)*.55*(1.-far)), soak=smoothstep(0.,.35,pu); alb*=1.-.45*soak*(1.-pool*.3); alb=fair(alb,2.9);
       N=normalize(N0+vec3(m.x,0.,m.y)*(1.-.35*soak));
       vec3 nl=night(vP,N), c=alb*(nl*2.9+lamps(vP+vec3(0.,.02,0.),N)*3.)*ao;
-      float sh=gSh; c+=glossK(vP,N,V,mix(.62,.50,forest*fc.g),.03,sh)*ao*(1.-wet)*mix(.35,.55,forest)*(1.+.8*soak);     // damp leaves catch the moon
+#ifdef REAL
+      float rg=mix(.80,.42,soak); gB=alb*ao*2.9;               // a dry pile of leaves hides its own shine; rain brings it out
+#else
+      float rg=mix(.62,.50,forest*fc.g);
+#endif
+      float sh=gSh; c=over(c,glossK(vP,N,V,rg,.03,sh),ao*(1.-wet)*mix(.35,.55,forest)*(1.+.8*soak));     // damp leaves catch the moon
       if(pool>.01){ // still water: the bottom seen darkly, and over it the sky, wherever the trees leave any
         vec2 rw=(textureLod(uNoise,vP.xz*.9+uTime*vec2(.011,.008),1.).rg-.5)*.030; vec3 Nw=normalize(vec3(rw.x,1.,rw.y)), r=reflect(-V,Nw); r.y=max(r.y,.04);
         float seen=mix(.32,1.,smoothstep(.12,.75,textureLod(uOpen,wuv(vP.xz+r.xz/max(r.y,.12)*4.),1.2).b)), fr=.03+.97*pow(1.-max(dot(Nw,V),0.),5.); vec3 sk=textureLod(uSky,skyUV(r),1.).rgb;
+#ifdef REAL
+        vec3 s0=gS; c=mix(c,over(c*vec3(.20,.24,.26),glossK(vP,Nw,V,.14,.03,sh),1.),pool*.96); gS=mix(s0,gS,pool*.96); }
+#else
         vec3 mo=glossK(vP,Nw,V,.11,.03,sh)*seen; mo=mo/(1.+dot(mo,vec3(.5)));
         c=mix(c,c*vec3(.20,.24,.26)+sk*(fr*1.7+.16)*seen+mo*.6,pool*.96); }
+#endif
 
       // the mirror a wave leaves behind
       if(wet>.01&&uSub.y<.5){ // just after a wave the sand is a mirror; it drains from the crests of the ripples first
         float film=smoothstep(.13,-.01,vP.y-lvl-.02*(1.-sd.b))*(1.-.45*smoothstep(.55,1.,sw.y)), still=mix(.78,.965,film); vec3 Nw=normalize(mix(N,vec3(0.,1.,0.),still)); c*=1.-.30*film*wet;
+#ifdef REAL
+        Nw=normalize(mix(N,vec3(0.,1.,0.),still-.22)); c=over(c,glossK(vP,Nw,V,mix(.36,.12,film*smoothstep(.62,.38,sd.b)),.03,sh),wet*mix(.42,1.,film)); }
+#else
         vec3 gl=glossK(vP,Nw,V,mix(.30,.13,film),.03,sh)*wet*mix(.42,1.15,film); c+=gl/(1.+dot(gl,vec3(.8))); }
+#endif
       float line=vP.y-lvl, strand=exp(-abs(line)*34.)*(1.-forest)*smoothstep(.25,.6,sw.y)*(1.-sw.y); float wsh=(1.-forest)*smoothstep(-.03,.02,line)*(1.-smoothstep(.10,.34,vP.y-uTide)); if(wsh>.01&&L<60.) c+=sparkle(vP.xz,normalize(V.xz+1e-4),abs(V.y),L,.0012,strand*1.5)*wsh*(.35+.65*(1.-sw.y));
       // mycelium: pale threads through the litter; they carry a little light, and more where you stand
       float hue=.36+.2*sin(vP.x*.07+vP.z*.05); vec3 rp=rip(vP); c+=rp*alb*ao*2.2; float me=exp(-dot(vP.xz-uHead.xz,vP.xz-uHead.xz)*.10);
@@ -981,7 +1074,23 @@ export function makeGround(myc, COSMOS) {
     m.add(o3);
     far.push([o, o3, q.boundingSphere]);
   }
+  // ?real=1: a finer one yet, 15 mm cells and 5.6 m wide, in tiles, so that what is behind you costs nothing. Each is moved from cell to cell, so its corners always stand on the same places
+  const tiles = [],
+    TN = 6,
+    TW = 60 / 64;
+  let was = null;
   m.userData.step = (h) => {
+    if (relief) {
+      const x = Math.floor(h.x * 64 + 0.5) / 64,
+        z = Math.floor(h.z * 64 + 0.5) / 64;
+      if (was !== x + ' ' + z) {
+        was = x + ' ' + z;
+        for (const [t, i, j] of tiles) {
+          t.position.set(x + (i + 0.5 - TN / 2) * TW, 0, z + (j + 0.5 - TN / 2) * TW);
+          t.position.y = height(t.position.x, t.position.z);
+        }
+      }
+    }
     for (const [a, b, s] of far) {
       const d = Math.hypot(s.center.x - h.x, s.center.z - h.z) - s.radius;
       b.visible = d > (b.visible ? 80 : 86);
@@ -999,11 +1108,15 @@ export function makeGround(myc, COSMOS) {
     f = new THREE.Mesh(
       q,
       mat(
-        /* glsl */ `uniform sampler2D uFloor; varying vec3 vP, vN;
+        /* glsl */ `uniform sampler2D uFloor; varying vec3 vP, vN;${relief ? LITTER : ''}
     float hgt(vec2 x){ return textureLod(uHgt,wuv(x),0.).r; }
     void main(){ vec2 x=position.xz+floor(uHead.xz/${c}+.5)*${c}; vec4 H=textureLod(uHgt,wuv(x),0.); float fo=smoothstep(7.,12.,H.b), e=.18; vec2 d=abs(position.xz); float ed=1.-smoothstep(3.0,3.6,max(d.x,d.y));
-      vec4 n1=textureLod(uNoise,x*.21,0.); vec4 a=textureLod(uFloor,x*.5,4.6), b=textureLod(uFloor,rot(1.13)*x*.41+.37,4.6); float k=smoothstep(-.10,.10,(b.b-a.b)*.8+(n1.r-.5)*1.4);
-      float r=(mix(a.b,b.b,k)-.42)*.115*fo*ed; vec3 n=normalize(vec3(hgt(x-vec2(e,0.))-hgt(x+vec2(e,0.)),2.*e,hgt(x-vec2(0.,e))-hgt(x+vec2(0.,e)))); r=mix(r,-.012,puddle(x,H,n.y)*ed);
+${
+  relief
+    ? `      vec3 n=normalize(vec3(hgt(x-vec2(e,0.))-hgt(x+vec2(e,0.)),2.*e,hgt(x-vec2(0.,e))-hgt(x+vec2(0.,e)))); vec2 i=abs(x-floor(uHead.xz*64.+.5)/64.); float r=lay(x,H)-.25*step(max(i.x,i.y),2.6);      // it makes room for the finer one`
+    : `      vec4 n1=textureLod(uNoise,x*.21,0.); vec4 a=textureLod(uFloor,x*.5,4.6), b=textureLod(uFloor,rot(1.13)*x*.41+.37,4.6); float k=smoothstep(-.10,.10,(b.b-a.b)*.8+(n1.r-.5)*1.4);
+      float r=(mix(a.b,b.b,k)-.42)*.115*fo*ed; vec3 n=normalize(vec3(hgt(x-vec2(e,0.))-hgt(x+vec2(e,0.)),2.*e,hgt(x-vec2(0.,e))-hgt(x+vec2(0.,e)))); r=mix(r,-.012,puddle(x,H,n.y)*ed);`
+}
       vP=vec3(x.x,H.r+r-.25*step(3.85,max(d.x,d.y)),x.y); vN=n; gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
         FR,
         {},
@@ -1031,6 +1144,27 @@ export function makeGround(myc, COSMOS) {
   mid.renderOrder = 4.5;
   m.add(mid);
   m.material.tag = f.material.tag = mid.material.tag = 'ground';
+  if (relief) {
+    const g0 = new THREE.PlaneGeometry(TW, TW, 60, 60).rotateX(-Math.PI / 2),
+      M = mat(
+        /* glsl */ `uniform sampler2D uFloor; varying vec3 vP, vN;${LITTER}
+    float hgt(vec2 x){ return textureLod(uHgt,wuv(x),0.).r; }
+    void main(){ vec2 x=floor((position.xz+modelMatrix[3].xz)*64.+.5)/64.; vec4 H=textureLod(uHgt,wuv(x),0.); const float e=.18; vec2 d=abs(x-floor(uHead.xz*64.+.5)/64.);
+      vN=normalize(vec3(hgt(x-vec2(e,0.))-hgt(x+vec2(e,0.)),2.*e,hgt(x-vec2(0.,e))-hgt(x+vec2(0.,e)))); vP=vec3(x.x,H.r+lay(x,H)-.25*step(2.8,max(d.x,d.y)),x.y); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
+        FR,
+        {},
+        uni,
+      );
+    M.tag = 'ground';
+    g0.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1); // slopes and leaves reach out of the flat tile
+    for (let j = 0; j < TN; j++)
+      for (let i = 0; i < TN; i++) {
+        const t = new THREE.Mesh(g0, M);
+        t.renderOrder = 3.9;
+        m.add(t);
+        tiles.push([t, i, j]);
+      }
+  }
   return m;
 }
 

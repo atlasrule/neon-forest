@@ -18,7 +18,9 @@ You need [Node.js](https://nodejs.org). There is nothing else to install and no 
 - **Phone:** same Wi-Fi, open the `https://…:8443` address (the plain http one only answers on the computer itself), accept the certificate warning once, and press Walk in. `?phone=1` shows the phone version on a computer.
 - On computers and phones the picture size adjusts by itself to stay fluid; `?scale=1` fixes it.
 - `?bench=1` measures this version on a computer: a minute or so, by itself, in five places, always the same picture and without waiting for the screen. Each run is kept in `logs/bench.jsonl` with the version it belongs to; `node perf.mjs bench` lists the versions one under the other, and what trees, grass, water and the rest cost.
-- `?stats=1` shows frame rate, frame times, memory, triangles and draw calls on a card, in the headset too; P hides it and brings it back. `?hz=90` asks for 90 Hz (72 is the default).
+- `?real=1` on a computer draws the same forest with light that behaves as it really does. There the **Mods** menu (O, or the button at the top right) changes the look while you stand in it: light, lens, mist, detail and speed, with presets you can save, copy and paste. It is remembered in this browser; `?bench=1` ignores what is remembered, and in the headset the menu rests.
+- What stands in the address wins over what the menu remembers: `?bloom=0`, `?exposure=fixed`, `?shafts=0`, `?contact=0`, `?relief=0`, `?taa=0`, `?night=0.4`, `?internal=0.65`, and `neon`, `glow`, `wide`, `speed`, `ev`, `contrast`, `colour`, `warmth`, `vignette`, `grain`, `shine`, `mist` and `close` with a number. All of them are listed in `src/mods.js`.
+- `?stats=1` (or P while walking) shows frame rate, frame times, memory, triangles and draw calls on a card, in the headset too. `?hz=90` asks for 90 Hz (72 is the default).
 - Every VR visit logs its frame rate, late frames, detail, place and more every 5 seconds into `logs/`. The page also sums up your last walk in one line when you leave VR. Run `node perf.mjs` for a summary. `?log=0` turns it off; on a computer it only logs with `?stats=1`.
 - Tree trunks, stones and cave walls are solid: you slide along them. Branches and leaves part right at your eyes, and saplings thinner than a wrist give way.
 - Take the headset off whenever you like. When you put it back on, or re-centre it, the view stays dark for a moment and opens where you were.
@@ -61,6 +63,7 @@ Measurements are not collected there: `logs/` works only when the page comes fro
 | Swim up or down | Space, C | swim where you look |
 | Come straight back | Q or Esc | the button at the top |
 | Sound on or off | M | the phone's own volume |
+| Change the look (`?real=1`) | O | |
 
 ## In the sea
 Walk in until the ground drops away and you float. In the headset the left stick swims, the right stick goes up and down while you float, and pulling both hands back through the water carries you too. The sea lets you about 58 m out, over sand, weed and stones. Fish make room for you.
@@ -79,7 +82,7 @@ Keep still, hands too: after a few seconds fireflies drift nearer, mushrooms beg
 The forest floor has roots, twigs, cones and seedling ferns, and in flat damp hollows rain water that mirrors the sky. Sand is a mirror too, just after a wave. Grass and ferns stay bent where you passed. Footprints glow in the wood; in sand they last until a wave reaches them.
 
 ## Files
-`swim.js` floating, diving and what is under water · `birds.js` the birds · `land.js` rain, the stream, the path, pools and cave site · `water.js` stream, rock pools and who lives in them · `cave.js` the sea cave · `net.js` the mycelium net · `ecology.js` where everything grows: water, wind, seeds and competition for light · `night.js` the mist (the moon stands still) · `touch.js` trodden plants, footprints, stillness, haptics · `glsl.js` shared light, mist, colour, night vision · `bakery.js` surfaces baked at load · `sculpt.js` grown wood · `fractal.js` detail that never runs out up close · `far.js` hills, moonbeams · `world.js` land, surf, mycelium, baked skylight · `trees.js` · `flora.js` fungi, ferns, grass · `pods.js` · `sky.js` · `sea.js` · `gnomes.js` · `fx.js` · `audio.js` · `trip.js` the mushroom that lets you see · `main.js` interaction and loop
+`swim.js` floating, diving and what is under water · `birds.js` the birds · `land.js` rain, the stream, the path, pools and cave site · `water.js` stream, rock pools and who lives in them · `cave.js` the sea cave · `net.js` the mycelium net · `ecology.js` where everything grows: water, wind, seeds and competition for light · `night.js` the mist (the moon stands still) · `touch.js` trodden plants, footprints, stillness, haptics · `glsl.js` shared light, mist, colour, night vision · `bakery.js` surfaces baked at load · `sculpt.js` grown wood · `fractal.js` detail that never runs out up close · `far.js` hills, moonbeams · `world.js` land, surf, mycelium, baked skylight · `trees.js` · `flora.js` fungi, ferns, grass · `pods.js` · `sky.js` · `sea.js` · `gnomes.js` · `fx.js` · `audio.js` · `trip.js` the mushroom that lets you see · `post.js` the camera of `?real=1` · `mods.js` its menu and everything it can turn · `main.js` interaction and loop
 
 ## Baked light
 

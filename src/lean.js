@@ -1,5 +1,6 @@
 // A phone gives a page far less memory than a computer or a headset does, and Safari closes a page that asks for too much. On phones the light maps are half as wide.
 // Everywhere, nothing is kept twice: what the graphics chip already holds is let go here.   ?phone tries it on a computer, ?phone&rich leaves it out
+import { START } from './mods.js';
 const q = new URLSearchParams(location.search);
 export const headset = /OculusBrowser|Quest/i.test(navigator.userAgent);
 export const phone =
@@ -8,6 +9,11 @@ export const phone =
     /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
     (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1));
 export const real = q.has('real') && !headset && !phone; // ?real=1 : the same forest, only light behaves as it really does. Computers only
+// what can be turned there while you walk (?taa=0, ?shafts=0, ?contact=0 and more) stands in mods.js
+export const relief = real && START.relief; // ?relief=0 : the ground underfoot without its leaves standing up, and bark as shallow as in the default mode
+// ?real=1 : how much of the night's own light is left, so that neon is what lights the wood. moon: all it throws on things and into the mist, sky: what the open sky adds.
+// What is seen up there stays as bright as it is.   ?night=0..1 tries others, 1 as in the default mode
+export const NIGHT = real ? { moon: START.moon, sky: START.sky } : { moon: 1, sky: 1 };
 export const lean = phone && !q.has('rich'),
   keep = q.has('keep'), // tools/export.cjs reads the page's own copies, so there nothing is let go
   AA = lean ? 2 : 4; // AA: samples per point while the pictures are taken at load

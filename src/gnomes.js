@@ -180,7 +180,7 @@ const material = () =>
     else if(id<6.5) al=k>.5?vec3(.055,.03,.02):vec3(.05,.045,.05);
     else { vec2 e=normalize(vL-vec3(.038*k,.668,.080)).xy; al=vec3(.02); float iris=1.-smoothstep(.55,.95,length(e)); em=mix(vec3(.55,.42,.16),vec3(.20,.48,.42),step(.5,vI.w))*iris*(.65+.35*sin(uTime*.5+vI.w*9.))*(.34+1.0*smoothstep(9.,22.,distance(vP,cameraPosition))); }
     // no light of their own: a darker patch of the dark, and the faintest wet glint of an eye
-    vec3 lp=lamps(vP,N);
+    al=fair(al,1.15); vec3 lp=lamps(vP,N);
     float far=smoothstep(8.,24.,distance(vP,cameraPosition)); vec3 c=al*(night(vP,N)*(1.15+1.1*far)+lp*1.4)+em*step(7.5,id)+em*.25*step(id,7.5)+(textureLod(uGlow,wuv(vP.xz),3.).rgb*.5+vec3(.03,.045,.07))*pow(1.-nv,2.2)*.22+MOON*uMoonK*pow(1.-nv,2.)*max(dot(N,uMoon)*.6+.4,0.)*mix(moonlit(vP),1.,.45*far)*(.20+.26*far)+vR*(.1+al);
     finish(mist(c,vP),1.); }`,
   );

@@ -140,7 +140,11 @@ export class Visions {
           col=pal(.20+.17*sin(ph*2.5-uTime*.05)+.10*sin(an*3.)); sz=.030*(.55+.45*sin(ph)); vK=.5; }
         vec4 v=viewMatrix*vec4(p,1.); float L=-v.z; vC=col*k*uTripG*smoothstep(.2,.8,L)*exp(-L*.028); gl_Position=projectionMatrix*v;
         float px=uPx*projectionMatrix[1][1]*.5*sz/max(L,.1); vC*=min(1.,px*px/2.6); gl_PointSize=clamp(px,1.6,30.); if(k<.004) gl_Position=vec4(0.,0.,-9.,1.); }`,
-        `varying vec3 vC; varying float vK; void main(){ vec2 q=gl_PointCoord*2.-1.; float r=dot(q,q), k=max(0.,1.-r); finish(vC*(k*k*.7+pow(k,9.)*1.5*vK),1.); }`,
+        `varying vec3 vC; varying float vK; void main(){ vec2 q=gl_PointCoord*2.-1.; float r=dot(q,q), k=max(0.,1.-r); vec3 c=vC*(k*k*.7+pow(k,9.)*1.5*vK);
+#ifdef REAL
+      c*=NEON;                                                 // the scale of everything that glows, see glsl.js
+#endif
+      finish(c,1.); }`,
         { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending },
         { uPx: PX },
       ),

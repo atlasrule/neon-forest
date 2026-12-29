@@ -3,7 +3,7 @@
 //  · thickness by the pipe model: a limb is as thick as all the twigs it feeds
 //  · wood is sculpted as one implicit volume (sculpt.js), so forks, collars and roots share one skin
 //  · leaves are 3D models photographed into an atlas with their normals (bakery.js)
-import { AA, dry, note } from './lean.js';
+import { AA, dry, note, relief } from './lean.js';
 import { get, TREES, fold, unfold } from './load.js';
 import * as THREE from 'three';
 import { mat, U } from './glsl.js';
@@ -1378,8 +1378,12 @@ export const treeMaterial = (kind) =>
   vec3 grad(vec3 dx,vec3 dy,vec3 N,float f){ vec3 a=cross(dy,N),b=cross(N,dx); float d=dot(dx,a); return sign(d)*(dFdx(f)*a+dFdy(f)*b)/max(abs(d),1e-9); }
   void main(){
     if(CARD(vA.w>2.5)){ // the same light and the same leaf colours as the real tree, read from its photographs
-      float ig=fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))); float view=mod(floor(vH+.5+(ig-.5)*.35),8.); vec2 uv=vec2((vT+vA.y)/${NS}.,(view+vA.z)/8.), ux=dFdx(vec2(vA.y/${NS}.,vA.z/8.)), uy=dFdy(vec2(vA.y/${NS}.,vA.z/8.));
-      vec4 t=textureGrad(uImp,uv,ux,uy); float a=clamp((t.a-.40)*3.2+.5,0.,1.); if(a<.05) discard; vec3 b=textureGrad(uImq,uv,ux,uy).rgb/max(t.a,.05); t.rgb/=max(t.a,.05);
+      float ig=GRAIN; float view=mod(floor(vH+.5+(ig-.5)*.35),8.); vec2 uv=vec2((vT+vA.y)/${NS}.,(view+vA.z)/8.), ux=dFdx(vec2(vA.y/${NS}.,vA.z/8.)), uy=dFdy(vec2(vA.y/${NS}.,vA.z/8.));
+      vec4 t=textureGrad(uImp,uv,ux,uy); float a=clamp((t.a-.40)*3.2+.5,0.,1.); if(a<.05) discard;
+#ifdef TAA
+      if(uTaa>.5){ if(a<GRAIN) discard; a=1.; }          // one sample a pixel cannot be half covered: the edge is spread over the frames instead
+#endif
+      vec3 b=textureGrad(uImq,uv,ux,uy).rgb/max(t.a,.05); t.rgb/=max(t.a,.05);
       vec2 n=t.rg*2.-1.; vec3 F=vec3(vN.x,0.,vN.z), N=normalize(vec3(F.z,0.,-F.x)*n.x+vec3(0.,n.y,0.)+F*sqrt(max(1.-dot(n,n),.02))), V=normalize(cameraPosition-vP);
       float lf=smoothstep(.44,.52,t.b), sh=clamp(mix(t.b*2.,t.b*2.-1.,lf),0.,1.), nv=max(dot(N,V),0.); vec3 w=vP*.055; float f1=texture2D(uNoise,w.xz+w.y*.41+uTime*.00055).r, 
 #ifdef LITE
@@ -1388,13 +1392,17 @@ export const treeMaterial = (kind) =>
  f2=texture2D(uNoise,w.zy*1.7-w.x*.6+f1*.45-uTime*.0004).r,
 #endif
  flow=f1*.6+f2*.7-.65, hue=vI.x+flow*.34+(1.-sh)*.13+(1.-nv)*.07, ao=sh*sh*.86;
-      vec3 li, bk; night2(vP,N,li,bk); float into=max(dot(-V,uMoon),0.); vec3 al=leafC(hue,.5,b.g), lc=al*li*3.0*ao+(al*al*vec3(9.5,10.5,6.)+al*.30)*bk*2.9*b.b*(.55+.9*into*into*into)*ao+pal(hue)*b.r*.010*(.25+.75*sh)+glossK(vP,N,V,.6,.035,gSh)*.25*ao;
+      vec3 li, bk; night2(vP,N,li,bk); float into=max(dot(-V,uMoon),0.); vec3 al=leafC(hue,.5,b.g), lc=al*li*3.0*ao+(al*al*vec3(9.5,10.5,6.)+al*.30)*bk*2.9*b.b*(.55+.9*into*into*into)*ao;
+#ifdef REAL
+      lc*=share(al*3.,(al*al*vec3(9.5,10.5,6.)+al*.30)*2.9*b.b*(.55+.9*into*into*into));
+#endif
+      lc+=pal(hue)*b.r*.010*(.25+.75*sh); lc=over(lc,glossK(vP,N,V,.6,.035,gSh),.25*ao);
       vec3 c=mix(vec3(.078,.066,.056)*li*3.6*mix(.65,1.,sh),lc,lf); if(uTrip>.01) c+=pal(hue+.10+.18*heart(vP))*lf*sh*(.004+.040*heart(vP))*uTrip*uTripG; finish(mist(c+vR*.04,vP),a); return; }
     vec3 V=cameraPosition-vP; float L=length(V); V/=L;
 #ifdef PREDONE
     if(uFirst>.5)
 #endif
-    if(L<.7){ float cl=LEAF(vA.w>.5)?smoothstep(.25,.65,L):smoothstep(.12,.48,L); if(cl<fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))))) discard; }   // what is right at your eyes parts for you
+    if(L<.7){ float cl=LEAF(vA.w>.5)?smoothstep(.25,.65,L):smoothstep(.12,.48,L); if(cl<GRAIN) discard; }   // what is right at your eyes parts for you
     vec3 N=normalize(vN), dx=dFdx(vP), dy=dFdy(vP); vec3 c; float al=1.;
     float near=1.-smoothstep(2.,16.,L);                       // presence: far things rest
     if(LEAF(vA.w>.5)){
@@ -1404,7 +1412,11 @@ export const treeMaterial = (kind) =>
       if(uFirst<.5) al=1.; else
 #endif
       { vec3 gn=normalize(cross(dx,dy)); float edge=abs(dot(gn,V)); al*=mix(mix(smoothstep(.03,.24,edge),1.,max(one,hng)),1.,smoothstep(6.,20.,L));       // a flat spray seen from its side gives way to the ones behind it
-      al=clamp((al-.45)/max(fwidth(al),.02)+.5,0.,1.); if(al<.05) discard; }
+      al=clamp((al-.45)/max(fwidth(al),.02)+.5,0.,1.); if(al<.05) discard;
+#ifdef TAA
+      if(uTaa>.5){ if(al<GRAIN) discard; al=1.; }          // one sample a pixel cannot be half covered: the edge is spread over the frames instead
+#endif
+      }
 #ifdef PREDONE
       if(uFirst>.5){ gl_FragColor=vec4(0.,0.,0.,al); return; }
 #endif
@@ -1440,7 +1452,10 @@ export const treeMaterial = (kind) =>
       vec3 lf=leafC(hue,id,b.g); if(!top) lf=mix(lf,vec3(dot(lf,vec3(.35,.45,.2))),.30)*1.25+.004;
       vec3 li, bk;
 #if defined(LITE) && KIND==2
-      { Air a=air(vP); float mw=dot(N,uMoon); gSh=vMs.x; vec3 sg=MOON*vec3(.17,.30,.12)*(vMs.y*uMoonK); li=around(a,N)+moonOn(mw)*gSh+sg; bk=around(a,-N)+moonOn(-mw)*gSh+sg; }
+#ifdef REAL
+      gA=air(vP);
+#endif
+      { Air a=air(vP); float mw=dot(N,uMoon); gSh=vMs.x*nigh().x; vec3 sg=MOON*vec3(.17,.30,.12)*(vMs.y*uMoonK); li=around(a,N)+moonOn(mw)*gSh+sg; bk=around(a,-N)+moonOn(-mw)*gSh+sg; }
       vec3 lF=L<16.?lamps(vP,N)*(1.-smoothstep(11.,16.,L)):vec3(0.), lB=lF*.7;
 #else
       night2(vP,N,li,bk); vec3 lF=lamps(vP,N), lB=lamps(vP,-N);
@@ -1448,8 +1463,12 @@ export const treeMaterial = (kind) =>
       float into=max(dot(-V,uMoon),0.);
       // light that came through the blade: greener and purer than what bounces off it, stopped by the veins, fiercest with the moon behind
       float thr=t.b*(.55+.9*into*into*into); vec3 thru=lf*lf*vec3(9.5,10.5,6.)+lf*.30;
+#ifdef REAL
+      c=(lf*(li*2.7+lF*2.7)+thru*bk*2.9*thr)*ao*share(lf*2.7,thru*2.9*thr);      // bk has the moving lights in it already
+#else
       c=lf*(li*2.7+lF*2.)*ao+thru*(bk*2.9+lB*1.2)*thr*ao;
-      c+=glossK(vP,normalize(mix(N,N1,.25)),V,top?mix(.30,.46,id):.62,top?.045:.028,gSh)*(top?.62:.22)*ao*mix(.5,1.,vAO);
+#endif
+      c=over(c,glossK(vP,normalize(mix(N,N1,.25)),V,top?mix(.30,.46,id):.62,top?.045:.028,gSh),(top?.62:.22)*ao*mix(.5,1.,vAO));
       float tide=.5+.5*sin(uTime*.045+flow*7.+vI.y*6.);
       c+=pal(hue)*b.r*b.r*(.010+.085*near)*gH*(.25+.75*vAO)*(.35+.65*tide);
       c+=pal(hue+.15)*b2.r*(1.-.6*b.r)*(.003+.036*near*tide)*gH*(.5+.5*vAO);
@@ -1462,9 +1481,9 @@ export const treeMaterial = (kind) =>
       vec2 cs=vA.yz/max(rad,1e-4); float wx=smoothstep(.35,.65,abs(cs.y)); float s=vA.x+vI.y*7.-uFlow; if(uTrip>.01){ vec4 fw=textureLod(uNoise,vec2(s*.21,cs.x*.12+cs.y*.09)+vI.y+uTime*.0035,4.); s+=(fw.r-.5)*.60*uTrip; }   // bark that has remembered it is a river
       float k=mix(1.9,1.05,thick);
       // within two metres the bark has true depth: your line of sight is followed down into the furrows, and the moon's line back out of them
-      vec4 Q=vA; float ps=1., pn=(1.-smoothstep(1.2,2.3,L))*thick*(1.-weld)*smoothstep(.05,.10,rad);
+      vec4 Q=vA; float ps=1., pn=(1.-smoothstep(${relief ? '1.8,3.' : '1.2,2.3'},L))*thick*(1.-weld)*smoothstep(.05,.10,rad);
       if(pn>.02){ vec3 ga=cross(dy,N), gb=cross(N,dx); float gd=dot(dx,ga); gd=sign(gd)/max(abs(gd),1e-9); vec3 gy=(ax_.y*ga+ay_.y*gb)*gd, gz=(ax_.z*ga+ay_.z*gb)*gd; float D=.026*pn, vn=dot(N,V), kk=k*.62; bool sideY=wx>.5; vec2 b0=sideY?vec2(vA.y*k,s*kk):vec2(vA.z*k+.37,s*kk); vec3 S=(N*vn-V)/max(vn,.42)*D, dq=vec3(dot(gx,S),dot(gy,S),dot(gz,S)); vec2 st=vec2((sideY?dq.y:dq.z)*k,dq.x*kk);
-        float d=1., pd=0., ph=1.-textureLod(uBark,b0,1.).b; for(int i=1;i<=4;i++){ float z=float(i)*.25, hh=1.-textureLod(uBark,b0+st*z,1.).b; if(hh<=z){ float e0=ph-pd, e1=z-hh; d=mix(pd,z,e0/max(e0+e1,1e-4)); break; } pd=z; ph=hh; }
+        float d=1., pd=0., ph=1.-textureLod(uBark,b0,1.).b; for(int i=1;i<=${relief ? 12 : 4};i++){ float z=float(i)${relief ? '/12.' : '*.25'}, hh=1.-textureLod(uBark,b0+st*z,1.).b; if(hh<=z){ float e0=ph-pd, e1=z-hh; d=mix(pd,z,e0/max(e0+e1,1e-4)); break; } pd=z; ph=hh; }
         Q.xyz+=dq*d; s+=dq.x*d; float ml=dot(N,uMoon); if(ml>.04){ vec3 S2=(uMoon-N*ml)/max(ml,.30)*D; vec2 s2=vec2((sideY?dot(gy,S2):dot(gz,S2))*k,dot(gx,S2)*kk), b1=b0+st*d; float oc=d*.5-(1.-textureLod(uBark,b1+s2*d*.5,1.).b); ps=1.-.80*pn*smoothstep(.01,.20,oc); } }
 #ifndef LITE
       vec4 t=mix(texture2D(uBark,vec2(Q.z*k+.37,s*k*.62)),texture2D(uBark,vec2(Q.y*k,s*k*.62)),wx);
@@ -1503,7 +1522,10 @@ export const treeMaterial = (kind) =>
       float nv=max(dot(M,V),0.);
       ps*=1.-.96*vIn;
       c=alb*(nightS(vP,M,ps,1.)*3.+lamps(vP,M)*3.2)*ao;
-      c+=glossK(vP,M,V,mix(.55,.85,moss),.035,gSh*ps)*ao*(.55-.35*moss);
+#ifdef REAL
+      gB=alb*ao*3.;
+#endif
+      c=over(c,glossK(vP,M,V,mix(.55,.85,moss),.035,gSh*ps),ao*(.55-.35*moss));
       // sap light: deep in the furrows, and only close to you
       float fur=(1.-smoothstep(.10,.27,hg))*(.35+.65*fi.b)*thick*(1.-moss); float hue=vI.x+.05*sin(vA.x*.5+vI.y*10.);
       float run=.5+.5*sin(vA.x*1.1-uTime*.35+vI.y*20.); run*=run;
@@ -1533,5 +1555,5 @@ export const treeMaterial = (kind) =>
     // wood is closed all round: its far side is never seen
     { side: kind === 3 ? THREE.FrontSide : THREE.DoubleSide, alphaToCoverage: kind !== 3 },
     { uLeafA: U.uLeafA, uLeafB: U.uLeafB, uBark: U.uBark, uSkin: U.uSkin, uImp: IMP, uImq: IMQ, uDim: DIM },
-    kind === 2 ? { KIND: 2, LEAFY: '' } : { KIND: kind },
+    kind === 2 ? { KIND: 2, LEAFY: '', STIR: '.12' } : { KIND: kind },
   );

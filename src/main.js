@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { U, pal, mat, soften } from './glsl.js';
 import { ahead, forget, share } from './load.js';
 import { Credit } from './credit.js';
-import { headset, phone, sharpen, shed } from './lean.js';
+import { headset, phone, real, sharpen, shed, NIGHT } from './lean.js';
 import { groupLights, loadBake, Glow } from './light.js';
 import {
   rng,
@@ -67,6 +67,8 @@ import { Birds } from './birds.js';
 import { Fx, PX } from './fx.js';
 import { Sound, DEG_HUE, degOf } from './audio.js';
 import { Night } from './night.js';
+import { Post } from './post.js';
+import { Mods, PLAIN, put } from './mods.js';
 import { Perf } from './perf.js';
 import { dress, lite } from './glsl.js';
 import { Trial } from './trial.js';
@@ -1130,7 +1132,13 @@ async function grow() {
   say('Waking the light');
   await tick();
   sky.paint();
-  renderer.compile(scene, camera);
+  if (real) {
+    post = new Post(renderer);
+    const g = { U, NIGHT, post, size: sized };
+    if (benching) put(g, PLAIN);
+    else mods = new Mods(g, { free: letGo, back: lockUp, can: () => desk && !renderer.xr.isPresenting });
+    post.warm(scene, camera);
+  } else renderer.compile(scene, camera);
 }
 
 // a line every 5 s into logs/ on the serving computer (read it with: node perf.mjs), only on your own network, never on the public site. ?log=0 turns it off.
@@ -1153,7 +1161,9 @@ const perf = new Perf(),
     };
   };
 // a small card low in view, for the test to talk through
-let meter;
+let meter,
+  post = null, // ?real=1 : see post.js
+  mods = null; // and its menu, see mods.js
 function makeMeter() {
   const c = document.createElement('canvas');
   c.width = 512;
@@ -1166,7 +1176,7 @@ function makeMeter() {
   m.position.set(0, -0.28, -1);
   m.renderOrder = 100;
   camera.add(m);
-  meter = { c: c.getContext('2d'), t };
+  meter = { c: c.getContext('2d'), t, m };
 }
 // ?stats=1 (P hides it and brings it back) : see hud.js
 let hud = null;
@@ -1175,7 +1185,7 @@ function showHud() {
   hud = new Hud(renderer, camera, () => {
     const h = U.uHead.value;
     return {
-      sharp: renderer.xr.isPresenting ? sharp0().toFixed(2) : res.toFixed(2),
+      sharp: renderer.xr.isPresenting ? sharp0().toFixed(2) : (post?.taa ? post.scale : res).toFixed(2),
       detail: Q.toFixed(2),
       x: h.x.toFixed(0),
       z: h.z.toFixed(0),
@@ -1300,15 +1310,18 @@ let lag = 1 / 60,
   easyT = 0,
   hold = 8;
 function fluid(raw) {
-  if (asked || !started || raw > 0.25 || document.hidden) return;
+  // with TAA the picture keeps its size, and only what is drawn for it each frame grows and shrinks
+  const taa = post?.taa,
+    [now, top, low] = taa ? [post.scale, 1, 0.55] : [res, RES, RMIN];
+  if (post?.pinned || (!taa && asked) || !started || raw > 0.25 || document.hidden) return;
   lag = lerp(lag, raw, 0.06);
   lagT = lag > 1 / 46 ? lagT + raw : 0;
   easyT = lag < 1 / 57 ? easyT + raw : 0;
-  let to = res;
+  let to = now;
   if (lagT > 0.8) {
     lagT = 0;
     hold = Math.min(hold * 1.6, 90);
-    if (res > RMIN + 0.01) to = Math.max(RMIN, res * 0.86);
+    if (now > low + 0.01) to = Math.max(low, now * 0.86);
     else if (Q > 0.5) Q -= 0.12;
     else if (!phone && lag > 1 / 32)
       try {
@@ -1318,12 +1331,26 @@ function fluid(raw) {
   } else if (easyT > hold) {
     easyT = 0;
     if (Q < (phone ? 0.75 : 1)) Q += 0.08;
-    else if (res < RES - 0.01) to = Math.min(RES, res * 1.1);
+    else if (now < top - 0.01) to = Math.min(top, now * 1.1);
   }
-  if (to !== res) {
+  if (to === now) return;
+  if (taa) post.scale = to;
+  else {
     res = to;
     resize();
   }
+}
+// how finely the menu wants it drawn: left to fluid(), or a share that stays. With TAA the picture keeps its size; without it the picture itself is smaller
+function sized({ taa, auto, share }) {
+  const to = taa || auto || benching ? RES : RES * share;
+  if (!auto) post.scale = share;
+  else if (benching) post.scale = 0.65;
+  else if (post.pinned) post.scale = 0.75;
+  post.pinned = !auto || benching;
+  post.cut = true;
+  if (res === to) return;
+  res = to;
+  resize();
 }
 // comfort vignette + fade from black, drawn in view space so it never swims
 let credit, veil;
@@ -1902,8 +1929,18 @@ const thumb = { id: null, x: 0, y: 0, dx: 0, dy: 0, at: 0, far: 0 },
       nub.style.transform = `translate(${thumb.dx * 46}px,${thumb.dy * 46}px)`;
     }
   };
+// the menu opens: the mouse is a mouse again, and whatever you were doing ends without a touch
+function letGo() {
+  document.exitPointerLock?.();
+  for (const h of H) {
+    if (h.orb || h.eat) release(h);
+    h.down = false;
+  }
+  drag = null;
+  keys = {};
+}
 cv.addEventListener('pointerdown', (e) => {
-  if (!desk) return;
+  if (!desk || mods?.open) return;
   const finger = e.pointerType === 'touch';
   if (!finger && e.button) return;
   if (finger && thumb.id === null && e.clientX < innerWidth * 0.42) {
@@ -1928,7 +1965,7 @@ cv.addEventListener('pointerdown', (e) => {
   press(H[0]);
 });
 cv.addEventListener('pointermove', (e) => {
-  if (!desk) return;
+  if (!desk || mods?.open) return;
   if (e.pointerId === thumb.id) {
     const dx = (e.clientX - thumb.x) / 46,
       dy = (e.clientY - thumb.y) / 46,
@@ -2004,6 +2041,7 @@ const root = document.documentElement,
   };
 root.onkeydown = (e) => {
   ours(e);
+  if (mods?.key(e)) return;
   keys[e.code] = true;
   if (desk && /Arrow|Space/.test(e.code)) e.preventDefault();
   if (e.code === 'Escape' || e.code === 'KeyQ') soberUp();
@@ -2595,6 +2633,7 @@ function frame(now) {
   } else if (started && awake && !(trial && xr)) locomote(dt);
   rig.updateMatrixWorld(true);
   fx.begin();
+  fx.dim = post?.bloom && !xr ? 0.34 : 1;
   updateHands(dt);
   if (started) {
     updateOrbs(dt);
@@ -2778,7 +2817,11 @@ function frame(now) {
         o.visible = false;
         shown.push(o);
       }
-  renderer.render(scene, camera);
+  if (post && !xr) post.frame(scene, camera, dt, [veil, meter?.m, hud?.m, credit.m]);
+  else {
+    post?.free();
+    renderer.render(scene, camera);
+  }
   for (const o of shown) o.visible = true;
   // steady frame rate comes before everything else
   if (!awake || wake) return;
@@ -2807,6 +2850,7 @@ function frame(now) {
     }
   }
   stats.ms = lerp(stats.ms, raw * 1000, 0.05);
+  mods?.frame(raw);
   perf.frame(raw * 1000, performance.now() - cpu0, (xr ? target : 1 / 60) * 1000, seen);
 }
 
@@ -2831,6 +2875,7 @@ async function enterVR() {
   sound.start();
   desk = false;
   H[0].mouse = false;
+  mods?.rest(true);
   begin();
   veil.material.uniforms.uF.value = 1;
   rig.rotation.y = 0;
@@ -2876,6 +2921,7 @@ async function enterVR() {
     $('ui').classList.remove('gone');
     $('hint').classList.remove('on');
     resize();
+    mods?.rest(false);
   });
 }
 function begin() {
@@ -2896,6 +2942,7 @@ $('walk').onclick = () => {
   sound.start();
   desk = true;
   begin();
+  mods?.show(true);
   if (!phone) lockUp();
   else {
     document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.catch?.(() => {});
@@ -2970,6 +3017,9 @@ document.addEventListener('visibilitychange', () => {
 window.__w = {
   get credit() {
     return credit;
+  },
+  get post() {
+    return post;
   },
   U,
   swim,
@@ -3135,6 +3185,9 @@ window.__w = {
   press,
   release,
   sound,
+  get mods() {
+    return mods;
+  },
   begin(d) {
     desk = d;
     begin();

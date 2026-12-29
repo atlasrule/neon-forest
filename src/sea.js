@@ -92,8 +92,8 @@ export function makeWater(scene) {
       if(uSub.y>.5){ // from below: the whole sky pressed into one round window, and around it a mirror of the deep
         float nr=1./(1.+L*.12); vec2 sl=((texture2D(uNoise,vP.xz*.16+t*vec2(.012,.030)).rb-.47)*.50+(texture2D(uNoise,vP.xz*.43+t*vec2(-.021,.038)).br-.47)*.42+(texture2D(uNoise,vP.xz*1.3+t*vec2(.03,.05)).rb-.47)*.26)*(.35+.65*nr);
         vec3 N=normalize(vN+vec3(sl.x,0.,sl.y)), r=-V, T=refract(r,-N,1.333), c=brine(reflect(r,-N))*1.05; float ci=max(dot(r,N),0.), k=smoothstep(.665,.80,ci);
-        if(k>0.){ float md=max(dot(T,uMoon),0.); vec3 sk=textureLod(uSky,skyUV(T),2.).rgb*1.6+MOON*uMoonK*(pow(md,260.)*.9+pow(md,26.)*.10); c=mix(c,sk*vec3(.62,.95,1.)+vec3(.002,.010,.012),k); }
-        c+=vec3(.05,.10,.11)*uMoonK*exp(-pow((ci-.70)*16.,2.))*.35;                        // the bright rim of the window
+        if(k>0.){ float md=max(dot(T,uMoon),0.); vec3 sk=textureLod(uSky,skyUV(T),2.).rgb*1.6+MOON*uMoonS*(pow(md,260.)*.9+pow(md,26.)*.10); c=mix(c,sk*vec3(.62,.95,1.)+vec3(.002,.010,.012),k); }
+        c+=vec3(.05,.10,.11)*uMoonS*exp(-pow((ci-.70)*16.,2.))*.35;                        // the bright rim of the window
         vec3 sf=surf(x,s,t); c=mix(c,vec3(.030,.055,.062)*(.4+uMoonK),clamp(sf.y*.7,0.,.8)); c+=rip(vP)*.05;
         finish(mist (c,vP),1.); return; }
       float ground=textureLod(uHgt,wuv(vP.xz),0.).r; if(max(abs(vP.x),abs(vP.z))>239.) ground=-6.;
@@ -111,6 +111,9 @@ export function makeWater(scene) {
       float crest=smoothstep(-.02,.42,sf.x)*smoothstep(1.,6.,s)*(1.-.9*smoothstep(30.,70.,s));   // light shines through a thin crest, not through the broad backs of the open sea
       vec3 c=deep+vec3(.006,.075,.085)*crest*(.4+.6*max(dot(-V,uMoon)*.5+.5,0.));
       c=mix(c,sky*1.15,fr);
+#ifdef REAL
+      gS=sky*1.15*fr; gN=N; gF=fr;
+#endif
       // moon road
       vec2 mh=normalize(uMoon.xz), rh=normalize(R.xz+1e-5); float az=1.-dot(mh,rh), el=R.y-uMoon.y;
       float road=exp(-az*mix(90.,48.,nr)-el*el*2.6)*step(0.,dot(mh,rh));
@@ -148,6 +151,7 @@ export function makeWater(scene) {
     }`,
       { transparent: true, depthWrite: false, side: THREE.DoubleSide },
       { uFrom: from },
+      { WAVES: '' },
     ),
   );
   m.userData.step = (h) => {

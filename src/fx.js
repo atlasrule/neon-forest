@@ -147,7 +147,7 @@ export class Fx {
     this.orbC = new THREE.InstancedBufferAttribute(new Float32Array(30), 3);
     this.orbM.geometry.setAttribute('iC', this.orbC);
     this.orbM.count = 0;
-    put(this.orbM, 4);
+    put(this.orbM, 4).userData.quick = true; // see post.js
     // hands: dark glass bones with neon marrow
     this.bone = new THREE.InstancedMesh(
       new THREE.CapsuleGeometry(1, 1, 5, 10),
@@ -164,6 +164,7 @@ export class Fx {
     this.hn = 0;
     this.on = 0;
     this.kn = 0;
+    this.dim = 1; // a third where a lens makes its own glow, see post.js
   }
   begin() {
     this.hn = this.on = this.kn = 0;
@@ -171,13 +172,14 @@ export class Fx {
   halo(x, y, z, size, hue, k) {
     k *= 0.42;
     if (this.hn >= this.N || k < 0.004) return;
+    k *= this.dim;
     const i = this.hn++,
       c = pal(hue, _c);
     this.hA.setXYZW(i, x, y, z, size);
     this.hB.setXYZW(i, c.x, c.y, c.z, k);
   }
   haloRGB(p, size, c, k) {
-    k *= 0.42;
+    k *= 0.42 * this.dim;
     if (this.hn >= this.N) return;
     const i = this.hn++;
     this.hA.setXYZW(i, p.x, p.y, p.z, size);

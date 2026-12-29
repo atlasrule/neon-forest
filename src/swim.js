@@ -1,6 +1,7 @@
 // Swimming. Water carries you as soon as your feet no longer reach the ground; you go where you look, or where your arms push you.
 import * as THREE from 'three';
 import { mat, U } from './glsl.js';
+import { NIGHT } from './lean.js';
 import { rng, clamp, lerp, sstep, WALK, height, seaward, shoreZ, noise2, Field } from './world.js';
 import { seaHeight } from './sea.js';
 import { PX } from './fx.js';
@@ -75,6 +76,7 @@ export class Swim {
       ch = u !== this.under;
     this.under = u;
     U.uSub.value.set(u ? Math.max(d, 0) : 0, u ? 1 : 0);
+    U.uMoonK.value = U.uMoonS.value * (u ? 1 : NIGHT.moon); // down here the moon is all there is
     return ch;
   }
 }
@@ -128,9 +130,11 @@ const weedMat = () =>
     /* glsl */ `
   varying vec3 vP,vN; varying vec4 vA; varying float vH;
   void main(){ vec3 V=normalize(cameraPosition-vP), N=normalize(vN); if(dot(N,V)<0.) N=-N; float n=texture2D(uNoise,vec2(vA.y*3.+vA.z*.1,vA.x*1.6)).r, rib=exp(-vA.z*vA.z*40.);
-    vec3 al=mix(vec3(.030,.044,.018),vec3(.075,.070,.026),n)*(.45+.8*vA.x)*(1.+.35*rib); float back=pow(max(dot(-V,uMoon),0.),2.);
+    vec3 al=mix(vec3(.030,.044,.018),vec3(.075,.070,.026),n)*(.45+.8*vA.x)*(1.+.35*rib); al=fair(al,1.6); float back=pow(max(dot(-V,uMoon),0.),2.);
     vec3 c=al*(night(vP,N)*1.6+lamps(vP,N)*2.)*exp(-max(uTide-vP.y,0.)*vec3(.45,.10,.12))+al*vec3(.8,1.2,.6)*back*uMoonK*.9; finish(mist (c,vP),1.); }`,
     { side: THREE.DoubleSide },
+    {},
+    { STIR: '.5' },
   );
 
 export class Below {
