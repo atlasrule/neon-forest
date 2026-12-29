@@ -1,10 +1,11 @@
-// The bones under the forest. One pile of beds, hard and soft, lies under the whole land; what you see of it depends on who has been at work there.
-// A stream has sawn canyons into it, waves have left stacks and arches, wind towers with a cap, rain blades; and where lava cooled it has split into columns.
-// Nothing here is placed by hand: where each of them lies, the land decides (land.js), and what it looks like follows from its own seed.
+// What shows of the bedrock (strata.js): canyons with their falls, headlands the sea is taking apart, faces that break out of a hillside, and lava that
+// has split into columns. All of it is cut from the same rock, and below every face lies what has come off it.
+// Nothing here is placed by hand: where each of them lies, the land decides (land.js), and how it looks, the weather.
 import * as THREE from 'three';
 import { noise3 } from './sculpt.js';
 import { mat, soften } from './glsl.js';
 import { rockMaterial } from './flora.js';
+import { lie, rock, relief, buttress, weather, beds } from './strata.js';
 import { rng, clamp, lerp, sstep, noise2, height, rimAt, LAND, Field } from './world.js';
 
 const hash = (i) => {
@@ -17,31 +18,7 @@ const hash = (i) => {
   },
   smin = (a, b, k) => -smax(-a, -b, k);
 
-// ================= the beds =================
-// How far the rock reaches out at a place: every bed has its own hardness and breaks along its own joints, and in it lie thinner ones. They dip a little, and run on
-// through everything: the bed you see in the canyon you will find again in a tower out at sea
-function bedding(x, y, z) {
-  const Y = y + 0.05 * x - 0.035 * z + noise3(x * 0.1, y * 0.08, z * 0.1) * 0.8,
-    q = Y / 0.92,
-    i = Math.floor(q),
-    f = q - i,
-    e = sstep(0, 0.11, f),
-    a = hash(i),
-    b = hash(i - 1),
-    j = noise2(x * 0.43 + i * 3.7, z * 0.43 + i * 1.9) * 3,
-    jf = Math.floor(j),
-    joint = jf + sstep(0.44, 0.56, j - jf),
-    q2 = Y / 0.23,
-    i2 = Math.floor(q2),
-    h2 = hash(i2 + 400);
-  return {
-    out: (lerp(b, a, e) - 0.5) * 0.95 + joint * 0.27 + (h2 - 0.5) * 0.17 * sstep(0, 0.25, q2 - i2) - 0.14 * (1 - e),
-    tone: lerp(b, a, e) * 0.7 + h2 * 0.3,
-    deep: (1 - sstep(0.0, 0.25, f)) * 0.5 + clamp(0.5 - a, 0, 0.5) * 0.7,
-  };
-}
-
-// ================= a skin for any body of rock =================
+// ================= from a field to a shape =================
 // f: metres to the surface, below 0 inside · box: [x0, y0, z0, x1, y1, z1] · s: width of a cell · skip(x, z): nothing to find in this column of cells
 // bulk: the same body without its roughness, for shadows. One point in every cell the surface passes through, joined to its neighbours
 function skin({ f, box, skip, bulk, low = () => -99 }, s, moon) {
@@ -93,11 +70,13 @@ function skin({ f, box, skip, bulk, low = () => -99 }, s, moon) {
         const x = x0 + (i + X / c) * s,
           y = y0 + (j + Y / c) * s,
           z = z0 + (k + Z / c) * s,
-          cr = Math.abs(noise3(x * 0.8 + 8, y * 0.5, z * 0.8)),
-          B = bedding(x, y, z),
           land = height(x, z);
         pos.push(x, y, z);
-        aA.push(clamp(Math.exp(-cr * cr * 500) + B.deep * sstep(1, 2.4, y - land), 0, 1), B.tone, 0, 0);
+        // how deep it sits between what stands out around it: there it stays dark
+        const e = s < 0.3 ? 2 : 1,
+          at = (p) => clamp(D[p] ?? 0, -1, 1),
+          hid = at(q + e) + at(q - e) + at(q + e * sy) + at(q - e * sy) + at(q + e * sz) + at(q - e * sz);
+        aA.push(clamp(-hid / 1.5, 0, 1), rock(x, y, z).tone, lie(x, y, z), 0);
         buried.push(y < land - 0.45);
       }
   const quad = (a, b, c, d, w) => {
@@ -187,7 +166,7 @@ function shape(P, Q, A, I) {
   o.setIndex(I);
   return o;
 }
-const FINE = [0.25, 0.5, 1]; // cells of the three levels of detail
+const FINE = [0.24, 0.48, 1]; // cells of the three levels of detail
 
 // ================= canyons =================
 function canyon(G, moon) {
@@ -218,15 +197,17 @@ function canyon(G, moon) {
     f = (x, y, z) => {
       const g = LAND.wall(x, z);
       if (g < -2.6 || g > 4.8) return 1;
+      if (g > 2 && y < rimAt(x, z) - 1.2) return Math.max(-1, g - 4.7);
+      if (g < -1.9 && (!W || Math.hypot(x - W.x, z - W.z) > 4.5)) return 1;
       const top = rimAt(x, z),
         h = y - FLOOR,
         tall = sstep(0.8, 4, top - FLOOR),
         lip = Math.hypot(x - G.lip.x, z - G.lip.z),
         calm = sstep(0.8, 2.6, lip),
         low = 1 - sstep(1.4, 3, h);
-      let out = bedding(x, y, z).out * tall * (1 - 0.7 * low) * (0.25 + 0.75 * calm);
-      out += 0.6 * Math.pow(clamp(h / H, 0, 1.2), 1.6) * tall * calm; // it leans in towards the sky
-      out += noise3(x * 0.3 + 4, y * 0.12, z * 0.3) * 0.5 * tall * calm + noise3(x * 1.9, y * 2.6, z * 1.9) * 0.09;
+      let out = relief(x, y, z, 1.15) * tall * (1 - 0.55 * low) * (0.3 + 0.7 * calm);
+      out += buttress(x, z) * 0.62 * tall * (0.35 + 0.65 * calm); // whole columns of it have come away, that keeps the walls upright
+      out += 0.35 * Math.pow(clamp(h / H, 0, 1.2), 1.6) * tall * calm + noise3(x * 1.9, y * 2.6, z * 1.9) * 0.05;
       out -= low * (0.25 + 0.4 * noise3(x * 0.7, y * 0.55 + 9, z * 0.7)) * tall; // smooth hollows where the water has worked
       out -= 0.9 * (1 - sstep(1.4, 3.6, lip)) * (1 - sstep(H * 0.55, H * 0.85, h)) * sstep(-1, 0.6, h); // and behind the fall it has gone deepest
       const crown =
@@ -307,7 +288,7 @@ function canyon(G, moon) {
       if (g < -1.1 || g > 0.5 || d < 1.7 || r() > 0.25 + 0.75 * Math.exp(-d * 0.09)) return null;
       return { x, z, lo: FLOOR + 1, hi: rimAt(x, z) + 0.3, damp: Math.exp(-d * 0.12) };
     };
-  return { parts, walls, ledges: ledges(f, try_, 6000, 130, r) };
+  return { parts, walls, f, ledges: ledges(f, try_, 6000, 130, r) };
 }
 // rock below, air above
 function ledges(f, try_, tries, most, r) {
@@ -333,103 +314,164 @@ function ledges(f, try_, tries, most, r) {
   return L;
 }
 
-// ================= stacks, arches, towers and blades =================
-// The same thing at different ages. A block is divided by its joints into pillars; how far apart those are, how high each still stands, and where the attack comes from
-// (from below, all round, or from above) makes one or the other of it
-function tower(T, moon) {
-  const r = rng((T.seed * 1e6) | 0),
-    base = T.y,
-    foot_ = T.sea ? Math.min(base, -0.2) : base,
-    R = T.R,
-    blades = !T.sea && !T.cap,
-    gap = T.arch ? R * 1.5 : blades ? 1.3 : R * 1.05,
-    yaw = r() * 3.14,
-    cy = Math.cos(yaw),
-    sy = Math.sin(yaw),
-    P = []; // the pillars
-  for (let j = -4; j <= 4; j++)
-    for (let i = -4; i <= 4; i++) {
-      const a = (i + (j & 1) * 0.5 + (r() - 0.5) * 0.55) * gap,
-        b = (j * 0.87 + (r() - 0.5) * 0.55) * gap * (blades ? 1.25 : 0.9),
-        k = r(),
-        q = Math.hypot(a, b * 1.25) / R;
-      if (T.arch ? Math.abs(i) > 1 || j : q > 0.86) continue;
-      const h = T.arch
-        ? T.h * (i ? 0.8 + 0.2 * k : 1)
-        : T.h * (1 - 0.55 * q * q) * (blades ? 0.45 + 0.55 * k : q < 0.35 ? 1 : 0.3 + 0.65 * k);
-      P.push({
-        x: T.x + a * cy + b * sy,
-        z: T.z - a * sy + b * cy,
-        h,
-        w: gap * (T.arch ? 0.62 : blades ? 0.5 : 0.56) * (0.8 + 0.4 * k),
-        l: blades ? 1.9 : 1.15, // longer than wide
-        k,
-      });
-    }
-  if (!P.length) P.push({ x: T.x, z: T.z, h: T.h, w: R * 0.55, l: 1.1, k: 0.5 });
-  const top = Math.max(...P.map((p) => p.h)) + foot_,
-    // the hole the waves have worked through: across the row of pillars, its roof high enough to swim or row under
-    hole = T.arch && { w: R * (0.4 + 0.1 * r()), y: 0, h: (T.h + base) * (0.6 + 0.12 * r()), s: (r() - 0.5) * R * 0.3 },
-    body = (x, y, z, rough) => {
-      const h = y - foot_,
-        B = rough ? bedding(x, y, z) : null,
-        n = rough ? noise3(x * 0.5, y * 0.25, z * 0.5) * 0.42 + noise3(x * 1.9, y * 2.4, z * 1.9) * 0.1 : 0;
-      let d = 9;
-      for (const p of P) {
-        const dx = x - p.x,
-          dz = z - p.z,
-          a = dx * cy - dz * sy,
-          b = dx * sy + dz * cy,
-          t = clamp(h / p.h, 0, 1.2);
-        let w = p.w * (blades ? 1.15 - 0.95 * Math.pow(t, 1.2) : 1.22 - 0.42 * t);
-        if (T.sea) w -= 0.34 * p.w * Math.exp(-(((y - 0.25) / 0.75) ** 2)); // the notch at the waterline
-        if (T.cap) {
-          // the wind blows sand no higher than your waist: a thin foot, and on top the hard bed that has kept the rest dry
-          const c = p.h - 0.85 - 0.4 * p.k;
-          w *=
-            1 -
-            0.34 * Math.exp(-(((h - 1.1) / 1.1) ** 2)) -
-            0.3 * sstep(c - 1.8, c - 0.1, h) * (1 - sstep(c - 0.1, c + 0.05, h));
-          w += 0.32 * sstep(c - 0.05, c + 0.12, h);
-        }
-        const e = Math.hypot(a / p.l, b) - w;
-        d = smin(d, smax(e, h - p.h - (rough ? noise2(x * 0.9, z * 0.9) * 0.4 : 0), blades ? 0.5 : 0.3), 0.35);
-      }
-      if (rough) d -= B.out * (blades ? 0.2 : 0.75) + n * (blades ? 0.7 : 1);
-      if (hole) {
-        const a = (x - T.x) * cy - (z - T.z) * sy - hole.s,
-          q = (Math.hypot(a / hole.w, Math.max(0, y - hole.y) / hole.h) - 1) * hole.w;
-        d = smax(d, -(q + (rough ? B.out * 0.3 + n * 0.5 : 0)), 0.35);
-      }
-      return d;
+// ================= headlands and faces =================
+// A block of the bedrock, left out in the weather until only this much of it stands. The sea eats at the height of its waves, so notches, then holes, then
+// lonely stacks come of it by themselves; on land the damp foot goes fastest and hard beds stay behind as shelves.
+function crop(T, moon) {
+  const r = rng(T.seed),
+    c = Math.cos(T.yaw),
+    s = Math.sin(T.yaw),
+    n0 = r() * 50,
+    ab = (x, z) => [(x - T.x) * c + (z - T.z) * s, -(x - T.x) * s + (z - T.z) * c],
+    // the block as it was: a ridge that sinks and narrows out to sea, or a step in the slope whose back stays in the hill
+    crest = (a, b, x, z) => {
+      const t = clamp(a / T.a / 2 + 0.5, 0, 1),
+        n = noise2(x * 0.16 + n0, z * 0.16) * 1.5 + noise2(x * 0.5, z * 0.5 + n0) * 0.45;
+      if (T.sea) return T.top * (1 - 0.42 * t * t) + n - 2.2 * (1 - sstep(0.02, 0.16, t));
+      return T.top + n * 0.6 - 4.6 * sstep(0.35, 1, Math.abs(a) / T.a);
     },
-    m = R * 1.25 + (T.arch ? R * 0.9 : 1.6),
-    f = (x, y, z) => body(x, y, z, true),
-    B = {
-      f,
-      box: [T.x - m, base - 0.9, T.z - m, T.x + m, top + 1, T.z + m],
-      bulk: (x, y, z) => body(x, y, z, false),
-      skip: (x, z) => !P.some((p) => Math.hypot(p.x - x, p.z - z) < p.w * p.l * 1.3 + 1.7),
+    edge = (a, b, x, z) => {
+      const t = clamp(a / T.a / 2 + 0.5, 0, 1),
+        n = noise2(x * 0.21 + n0, z * 0.21 + 3) * 1.5,
+        w = T.sea ? T.b * (1 - 0.35 * t) : T.b * Math.sqrt(Math.max(0, 1 - (a / T.a) ** 4));
+      return Math.max(Math.abs(b) - w - n, Math.abs(a) - T.a - n);
     },
-    walls = [];
-  // what you would touch at the height of your chest, on foot or in the water
-  const eye = T.sea ? 0.1 : null;
-  for (let z = T.z - m; z < T.z + m; z += 0.4)
-    for (let x = T.x - m; x < T.x + m; x += 0.4) {
-      const y = eye ?? height(x, z) + 1.1,
-        d = f(x, y, z);
-      if (d < 0.05 && d > -0.75) walls.push({ kind: 'rock', pos: new THREE.Vector3(x, base, z), tr: 0.24, h: 3 });
+    R = Math.abs(T.a * c) + Math.abs(T.b * s) + 1.8,
+    Q = Math.abs(T.a * s) + Math.abs(T.b * c) + 1.8;
+  let low = 1e9;
+  for (let q = 0; q < 6.28; q += 0.2)
+    low = Math.min(low, height(T.x + Math.cos(q) * R * 0.8, T.z + Math.sin(q) * Q * 0.8));
+  low = Math.max(low, -3.2) - 0.8;
+  const box = [T.x - R, low, T.z - Q, T.x + R, T.top + 2.4, T.z + Q],
+    worn = weather({
+      box,
+      s: 0.4,
+      keep: T.sea ? 0.6 : 0.62,
+      whole: (x, y, z) => {
+        const [a, b] = ab(x, z);
+        return edge(a, b, x, z) < 0 && y < crest(a, b, x, z);
+      },
+      attack: (x, y, z) => {
+        const g = height(x, z);
+        if (y < g - 0.2) return 0;
+        const [a] = ab(x, z);
+        return T.sea
+          ? // waves break into it where it is weakest: between two such places a pier is left
+            (0.07 + 1.1 * Math.exp(-(((y - 0.5) / 1.15) ** 2)) * sstep(-0.12, 0.3, noise2(a * 0.17 + n0, 5) + 0.12)) *
+              lerp(0.3, 1.4, clamp(a / T.a / 2 + 0.5, 0, 1))
+          : 0.34 + 0.3 * Math.exp(-(((y - g - 0.7) / 0.9) ** 2));
+      },
+    }),
+    f = (x, y, z) => {
+      const d = worn.f(x, y, z);
+      return d > 0.62 || d < -0.72 ? d : d - relief(x, y, z, 0.62) - noise3(x * 1.9, y * 2.6, z * 1.9) * 0.05;
+    },
+    body = { f, box, bulk: worn.f, low: (x, z) => height(x, z) - 1, skip: (x, z) => edge(...ab(x, z), x, z) > 0.8 },
+    walls = [],
+    m = 0.4;
+  for (let z = box[2]; z < box[5]; z += m)
+    for (let x = box[0]; x < box[3]; x += m) {
+      const g = height(x, z),
+        d = f(x, T.sea && g < -0.9 ? 0.1 : g + 1.1, z);
+      if (d < 0.05 && d > -0.75) walls.push({ kind: 'rock', pos: new THREE.Vector3(x, g, z), tr: 0.24, h: 3 });
     }
   const try_ = () => {
-    const x = T.x + (r() - 0.5) * 2 * m,
-      z = T.z + (r() - 0.5) * 2 * m;
-    return { x, z, lo: base + 0.9, hi: top + 0.4, damp: 0.3 };
+    const x = lerp(box[0], box[3], r()),
+      z = lerp(box[2], box[5], r());
+    return { x, z, lo: height(x, z) + 0.7, hi: box[4], damp: 0.3 };
   };
-  return {
-    parts: [{ x: T.x, z: T.z, rad: m + top * 0.4, geos: FINE.map((s) => piece(skin(B, s, moon), T.x, T.z)) }],
-    walls,
-    ledges: T.sea ? [] : ledges(f, try_, 260, 9, r),
-  };
+  // in two halves, so that no one of them is large
+  const skins = FINE.map((q) => skin(body, q, moon)),
+    parts = [-1, 1].map((e) => ({
+      x: T.x + e * c * T.a * 0.5,
+      z: T.z + e * s * T.a * 0.5,
+      rad: T.a * 0.5 + T.b + 2,
+      geos: skins.map((k) =>
+        piece(k, T.x + e * c * T.a * 0.5, T.z + e * s * T.a * 0.5, (x, z) => ab(x, z)[0] * e >= 0),
+      ),
+    }));
+  return { parts, walls, f, tall: T.top - low, ledges: T.sea ? [] : ledges(f, try_, 900, 26, r) };
+}
+
+// ================= what has come off =================
+// Blocks lie below the face they broke from, as large as its beds and joints let them be. The largest roll furthest, the small stuff stays at the foot.
+const blockGeo = (n, seed) => {
+  const r = rng(seed),
+    P = [],
+    N = [],
+    A = [],
+    I = [],
+    cut = Array.from({ length: 5 }, () => {
+      const v = new THREE.Vector3(r() - 0.5, (r() - 0.5) * 0.7, r() - 0.5).normalize();
+      return [v, 0.72 + 0.2 * r()];
+    }),
+    v = new THREE.Vector3(),
+    q = new THREE.Vector3();
+  for (const [u, w, d] of [
+    [0, 1, 2],
+    [1, 2, 0],
+    [2, 0, 1],
+  ])
+    for (const e of [-1, 1]) {
+      const o = P.length / 3;
+      for (let j = 0; j <= n; j++)
+        for (let i = 0; i <= n; i++) {
+          const p = [0, 0, 0];
+          p[u] = (i / n) * 2 - 1;
+          p[w] = (j / n) * 2 - 1;
+          p[d] = e;
+          // a cube with worn edges, some of its corners broken off
+          v.fromArray(p);
+          q.copy(v).clampScalar(-0.86, 0.86);
+          v.sub(q);
+          if (v.length() > 0) v.setLength(0.14);
+          v.add(q);
+          for (const [c, k] of cut) {
+            const over = v.dot(c) - k;
+            if (over > 0) v.addScaledVector(c, -over);
+          }
+          v.addScalar(noise3(v.x * 1.7 + seed, v.y * 1.7, v.z * 1.7) * 0.07);
+          P.push(v.x, v.y, v.z);
+          A.push(0, 0.5, v.y, 0);
+          if (i && j) {
+            const k = o + j * (n + 1) + i;
+            e > 0
+              ? I.push(k, k - 1, k - n - 2, k, k - n - 2, k - n - 1)
+              : I.push(k, k - n - 2, k - 1, k, k - n - 1, k - n - 2);
+          }
+        }
+    }
+  const g = shape(P, new Array(P.length).fill(0), A, I);
+  g.computeVertexNormals();
+  return g;
+};
+const strong = beds.filter((b) => b.hard > 0.6 && b.t < 1.3);
+// from: places at the foot of a face, [x, z] · f: the face itself
+function rubble(from, f, many, r, ok) {
+  const L = [];
+  for (let i = 0; i < many * 6 && L.length < many && from.length; i++) {
+    const [x0, z0] = from[(r() * from.length) | 0],
+      w = r() * 6.28318,
+      far = Math.pow(r(), 1.7) * 4.2,
+      x = x0 + Math.cos(w) * far,
+      z = z0 + Math.sin(w) * far,
+      b = strong[(r() * strong.length) | 0],
+      s = (0.05 + 0.34 * r() ** 3 + 0.085 * far * r()) * (0.6 + 0.6 * b.t),
+      g = height(x, z);
+    if (f(x, g + s + 0.15, z) < s * 0.45 || !ok(x, z, s) || g < -2.4) continue;
+    if (L.some((o) => Math.hypot(o.x - x, o.z - z) < (o.s + s) * 0.95)) continue;
+    L.push({
+      x,
+      z,
+      y: g + s * (0.12 + 0.3 * r()),
+      s,
+      b,
+      sx: 0.9 + 0.7 * r(),
+      sy: 0.45 + 0.35 * r(),
+      sz: 0.8 + 0.4 * r(),
+    });
+  }
+  return L;
 }
 
 // ================= columns =================
@@ -688,13 +730,53 @@ export async function makeRock(scene, moon, rest) {
     walls.push(...o.walls);
     hold.push(...o.ledges);
   };
+  const made = [];
   for (const G of LAND.canyons) {
-    take(canyon(G, moon), bed(G));
+    made.push(canyon(G, moon));
+    take(made[made.length - 1], bed(G));
     await rest();
   }
-  for (const T of LAND.towers) {
-    take(tower(T, moon), bed(null));
+  const loose = [],
+    r = rng(808),
+    drop = (o, many, ok) => {
+      const from = o.walls.map((w) => [w.pos.x, w.pos.z]);
+      loose.push(...rubble(from, o.f, many, r, ok));
+    },
+    clear = (x, z, s) => LAND.onPath(x, z) > s + 0.55 && LAND.bank(x, z) > s * 0.4;
+  for (const T of LAND.crops) {
+    const o = crop(T, moon);
+    take(o, bed(null));
+    drop(o, T.sea ? 90 : 80, clear);
     await rest();
+  }
+  for (const [i, G] of LAND.canyons.entries())
+    drop({ walls: made[i].walls, f: made[i].f }, 150, (x, z, s) => clear(x, z, s) && LAND.wall(x, z) < -s * 0.6);
+  {
+    const f = new Field(
+      scene,
+      soften(rockMaterial({ BEDS: '', LOOSE: '' }, { uFall: { value: new THREE.Vector4(9e3, 9e3, 0, 1) } })),
+      [blockGeo(7, 3), blockGeo(3, 3), blockGeo(1, 3)],
+      [40, 90, 260],
+      [6, 18],
+      70,
+    );
+    fields.push(f);
+    for (const o of loose) {
+      f.add({
+        kind: 'rock',
+        pos: new THREE.Vector3(o.x, o.y, o.z),
+        scl: new THREE.Vector3(o.s * o.sx, o.s * o.sy, o.s * o.sz),
+        scale: o.s,
+        yaw: r() * 6.28,
+        tx: (r() - 0.5) * 0.9,
+        tz: (r() - 0.5) * 0.9,
+        rad: o.s * 1.7,
+        cy: 0,
+        a: [0.5, r(), o.b.y + o.b.t / 2, 0],
+      });
+      if (o.s > 0.3)
+        walls.push({ kind: 'rock', pos: new THREE.Vector3(o.x, o.y - o.s, o.z), tr: o.s * 0.85, h: o.s * 1.6 });
+    }
   }
   columnsAt(0, 0);
   const black = soften(rockMaterial({ BASALT: '' }));

@@ -441,6 +441,20 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
       ST[k] = Math.min(ST[k], Math.max(0, q - 1.04) * Math.min(o.a, o.b));
     });
 
+  // the flow goes on under the hill: on the land side earth lies over it, and only the sea's side is laid bare
+  for (const o of lava)
+    each(o.x, o.z, o.a + 15, (k, d, X, Z) => {
+      const c = Math.cos(o.yaw),
+        s = Math.sin(o.yaw),
+        a = (X - o.x) * c - (Z - o.z) * s,
+        b = (X - o.x) * s + (Z - o.z) * c,
+        w =
+          sstep(o.b * 0.1, o.b * 0.75, b) *
+          (1 - sstep(o.b + 1, o.b + 14, b)) *
+          (1 - sstep(o.a * 0.35, o.a + 7, Math.abs(a)));
+      D[k] += Math.max(0, o.h * 0.72 - now(X, Z)) * w * sstep(4, 12, inl(X, Z));
+    });
+
   // ---- the clearing: level, dry enough to sit, a short walk inland ----
   const circle = { x: 0, z: 0 };
   {
@@ -581,68 +595,116 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
     for (let k = 0; k < M * M; k++) if (GD[k] >= SOIL && GD[k] < 12) D[k] = keep[k];
   }
 
-  // ---- what is left when the softer rock around it has gone. In the sea the waves cut in at the waterline: stacks, and arches where they came
-  // through. On a rise the wind leaves towers under a harder cap. In damp hollows the rain dissolves rock along its joints, and blades remain ----
-  const towers = [];
+  // ---- where the bedrock comes out of the ground. Nothing stands there on its own: at the shore a ridge of hard rock runs on into the sea, and the
+  // further out, the less the waves have left of it: cliff, arch, stack, reef. Inland a slope has worn back until the rock behind it shows ----
+  const crops = [];
   {
-    const free = (x, z, R) =>
-      !towers.some((o) => Math.hypot(o.x - x, o.z - z) < (o.sea ? 24 : 44)) &&
-      !lava.some((o) => Math.hypot(o.x - x, o.z - z) < Math.max(o.a, o.b) + R + 5);
-    for (let i = 0, k = 0; i < 6000 && k < 8; i++) {
-      const near = i < 700,
-        x = (r2() - 0.5) * (near ? 120 : 360),
-        out = (near ? 15 : 13) + r2() * (near ? 14 : 42),
-        z = shoreZ(x) - out,
-        big = r2(),
-        R = 2 + 3 * big;
-      if (r2() > hard(x) * 1.2 || Math.abs(x) < 9 || !free(x, z, R) || off(x) < 12) continue;
-      if (Math.hypot(x, z - 4) > 185) continue;
-      towers.push({
-        x,
-        z,
-        R,
-        sea: true,
-        h: 3 + 6.5 * big * (0.6 + 0.4 * r2()),
-        arch: big > 0.35 && r2() < 0.75,
-        seed: r2(),
-      });
-      k++;
-    }
-    for (let q = 0; q < 9; q++) {
-      let b = 0.05,
-        t = null;
-      for (let i = 0; i < 900; i++) {
-        const a = r2() * 6.28318,
-          d = q ? 40 + r2() * 145 : 26 + r2() * 26,
-          x = Math.cos(a) * d,
-          z = 6 + Math.sin(a) * d,
-          R = 2.6 + 2.6 * r2();
-        if (
-          inl(x, z) < 20 ||
-          Math.hypot(x - circle.x, z - circle.z) < 15 + R ||
-          rests.some((p) => Math.hypot(p.x - x, p.z - z) < 9 + R) ||
-          stream.some((p) => Math.hypot(p.x - x, p.z - z) < 4 + R) ||
-          wall(x, z) < R + 5 ||
-          !free(x, z, R)
-        )
-          continue;
-        let m = 0;
-        for (let k = 0; k < 8; k++) m += now(x + Math.cos(k * 0.785) * 9, z + Math.sin(k * 0.785) * 9) / 8;
-        const up = now(x, z) - m,
-          v = Math.abs(up) * 0.7 + 0.3 * r2();
+    const J = 0.47, // the land's joints: ridges follow them (strata.js)
+      put = (o) => {
+        const c = Math.cos(o.yaw),
+          s = Math.sin(o.yaw);
+        crops.push(o);
+        each(o.x, o.z, Math.hypot(o.a, o.b) + 9, (k, d, X, Z) => {
+          const a = (X - o.x) * c + (Z - o.z) * s,
+            b = -(X - o.x) * s + (Z - o.z) * c,
+            // the back of a face lies under earth, and the wood goes on over it
+            q = Math.hypot(
+              Math.max(0, Math.abs(a) - o.a),
+              Math.max(0, (o.sea ? Math.abs(b) : b > 0 ? b + o.b * 0.65 : -b) - o.b),
+            );
+          ST[k] = Math.min(ST[k], q);
+        });
+      };
+    // ridges at the shore: the first within sight of where you arrive
+    for (let q = 0; q < 4; q++) {
+      let b = 0.12,
+        X = null;
+      for (let x = -170; x <= 170; x += 0.5) {
+        const e = Math.abs(x),
+          v =
+            (hard(x) + 0.3 * r2()) *
+            (q ? sstep(55, 68, e) : sstep(20, 27, e) * (1 - sstep(48, 74, e))) *
+            sstep(9, 14, off(x)) *
+            sstep(12, 18, Math.abs(x - cave.x)) *
+            (lava.every((o) => Math.abs(o.x - x) > o.a + 8) ? 1 : 0) *
+            (crops.every((o) => Math.abs(o.x - x) > 46) ? 1 : 0);
         if (v > b) {
           b = v;
-          t = { x, z, R, sea: false, up, h: 3.4 + 4.6 * r2() + clamp(up, 0, 1), seed: r2() };
+          X = x;
         }
       }
-      if (t) towers.push({ ...t, cap: t.up > 0 });
+      if (X === null) continue;
+      const a = 15 + 5 * r2(),
+        // out to sea along whichever set of joints runs that way
+        yaw = J + 1.46 - Math.PI + (r2() - 0.5) * 0.16,
+        z = shoreZ(X) - a * 0.52;
+      put({
+        x: X + Math.cos(yaw) * a * 0.52,
+        z,
+        yaw,
+        a,
+        b: 4 + 1.6 * r2(),
+        top: 5.2 + 2.6 * r2(),
+        sea: true,
+        seed: (r2() * 1e6) | 0,
+      });
     }
-    for (const o of towers) {
+    // inland: where the land falls away most steeply within a few steps, first of all at the brow of the block the streams have cut
+    for (let q = 0; q < 9; q++) {
+      let b = 1.1,
+        t = null;
+      for (let i = 0; i < 1500; i++) {
+        const w = r2() * 6.28318,
+          d = q ? 38 + r2() * 145 : 26 + r2() * 34,
+          x = Math.cos(w) * d,
+          z = 6 + Math.sin(w) * d,
+          a = 6 + 4 * r2();
+        if (
+          inl(x, z) < 22 ||
+          Math.hypot(x - circle.x, z - circle.z) < 13 + a ||
+          rests.some((p) => Math.hypot(p.x - x, p.z - z) < 8 + a) ||
+          stream.some((p) => Math.hypot(p.x - x, p.z - z) < 3 + a * 0.8) ||
+          wall(x, z) < a + 3 ||
+          crops.some((o) => Math.hypot(o.x - x, o.z - z) < 40)
+        )
+          continue;
+        const gx = (now(x + 5, z) - now(x - 5, z)) / 10,
+          gz = (now(x, z + 5) - now(x, z - 5)) / 10,
+          g = Math.hypot(gx, gz),
+          v = g * 10 + 0.6 * r2() - (q ? 0 : 0.02 * Math.abs(d - 34));
+        if (v > b) {
+          b = v;
+          // along the slope; +b looks uphill
+          t = { x, z, a, yaw: Math.atan2(gz, gx) - Math.PI / 2, g };
+        }
+      }
+      if (!t) continue;
+      const half = 4.2 + 1.6 * r2(),
+        up = now(t.x - Math.sin(t.yaw) * half, t.z + Math.cos(t.yaw) * half);
+      put({ ...t, b: half, top: up + 0.5 + 1.1 * r2(), up, sea: false, seed: (r2() * 1e6) | 0 });
+    }
+    // the ground takes part in it: behind a ridge or a brow it is held up by the rock, before it lies what has come down
+    for (const o of crops) {
+      const c = Math.cos(o.yaw),
+        s = Math.sin(o.yaw),
+        add = [];
+      each(o.x, o.z, o.a + 14, (k, d, X, Z) => {
+        const a = (X - o.x) * c + (Z - o.z) * s,
+          b = -(X - o.x) * s + (Z - o.z) * c,
+          y = now(X, Z);
+        if (o.sea) {
+          const U = inl(X, Z),
+            w = (1 - sstep(o.b * 0.5, o.b + 6, Math.abs(b))) * sstep(3, 9, U) * (1 - sstep(10, 26, U));
+          if (w > 0) add.push(k, Math.max(0, lerp(1.6, o.top - 1.5, sstep(4, 11, U)) - y) * w * 0.8);
+          return;
+        }
+        const end = 1 - sstep(o.a * 0.55, o.a + 5, Math.abs(a)),
+          back = end * sstep(-o.b * 0.35, o.b * 0.5, b) * (1 - sstep(o.b + 3, o.b + 15, b)),
+          scree = end * (1 - sstep(0, 5.5, -b - o.b + 1.2)) * (1 - sstep(-o.b, -o.b * 0.3, b));
+        add.push(k, Math.max(0, o.top - 0.25 - y) * back * 0.92 + 0.75 * scree * scree);
+      });
+      for (let i = 0; i < add.length; i += 2) D[add[i]] += add[i + 1] * sstep(5, 11, GD[add[i]]); // but it never slides into a canyon
       o.y = now(o.x, o.z);
-      if (o.sea)
-        o.h -= o.y; // so far it was counted from the surface
-      else if (!o.cap) o.h *= 1.35;
-      bare(o.x, o.z, o.R + 0.4);
     }
   }
 
@@ -667,6 +729,16 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
           (sd(x, z) < 0.5 ? 5 : 0) +
           (inl(x, z) < 9 ? 6 : 0) +
           (wall(x, z) > 12 && stone(x, z) < 1.2 ? 40 : 0);
+        // nor through a face or over its back
+        for (const o of crops) {
+          const c = Math.cos(o.yaw),
+            e = Math.sin(o.yaw);
+          if (
+            Math.abs((x - o.x) * c + (z - o.z) * e) < o.a + 1.5 &&
+            Math.abs(-(x - o.x) * e + (z - o.z) * c) < o.b + 1.5
+          )
+            cost[j * G + i] = 0;
+        }
         if (wall(x, z) > -0.5 && wall(x, z) < 3 && at2(TOP, x, z) - at2(D, x, z) + (wall(x, z) > 1 ? 1 : 0) > 1.2)
           cost[j * G + i] = 0; // no way up a cliff
       }
@@ -817,7 +889,7 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
     stone,
     canyons,
     lava,
-    towers,
+    crops,
     hard,
     stream,
     streams,

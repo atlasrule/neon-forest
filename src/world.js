@@ -241,8 +241,10 @@ export function bakeHeight() {
         sstep(CIRCLE.r - 2, CIRCLE.r + 0.5, Math.hypot(x - CIRCLE.x, z - CIRCLE.z)) *
         sstep(-0.08, 0.16, noise2(x * 0.12 + 30, z * 0.12) + noise2(x * 0.55, z * 0.55 + 9) * 0.22) *
         sstep(0.05, 0.7, bank(x, z));
+      // below 0: how stony it is, near rock. What has crumbled off lies there, and thins out into the wood
+      const st = 1 - sstep(0.3, 3.4, LAND.stone(x, z) + noise2(x * 0.7, z * 0.7) * 1.6);
       d[k] = H(h);
-      d[k + 1] = H(grass);
+      d[k + 1] = H(st > 0.03 ? grass * (1 - st) - st : grass);
       d[k + 2] = H(clamp(u, -40, 40));
       d[k + 3] = H(1);
     }
@@ -924,7 +926,7 @@ export function makeGround(myc, COSMOS) {
     COSMOS +
     /* glsl */ `
     varying vec3 vP, vN;
-    uniform sampler2D uMyc, uFloor, uFloorC, uSand, uSkin; uniform vec2 uCirc; uniform vec4 uPulse[3], uGlade;${relief ? LITTER + DELVE : ''}
+    uniform sampler2D uMyc, uFloor, uFloorC, uSand, uSkin, uRock; uniform vec2 uCirc; uniform vec4 uPulse[3], uGlade;${relief ? LITTER + DELVE : ''}
     void main(){${relief ? '\n#ifdef REAL\n      gLow=1.;\n#endif' : ''}
       float u=-(shoreZ(vP.x)-vP.z);                 // metres inland
       vec3 V=cameraPosition-vP; float L=length(V); V/=L;
@@ -954,6 +956,7 @@ ${
       vec3 msc=vec3(.030,.048,.022)*(.35+1.7*fc.g*fc.b+.75*ms.b*(1.-fc.b))*(.7+.6*n2.b);
       vec3 falb=mix(lit,msc,mo); float mead=smoothstep(.12,.55,hg.g+(n2.r-.5)*.25); falb=mix(falb,mix(vec3(.009,.014,.008),vec3(.030,.052,.028),smoothstep(3.,15.,L))*(.45+.9*n2.b+.5*fc.g),mead*.86);   // under a meadow the earth is dark and green, and further off it stands in for the blades
       vec2 fm=mix(fn,(ms.rg-.5)*1.3+fn*.35,mo*(1.-fc.b)); float fao=mix(fl.a,1.,.10);
+      if(hg.g<-.01){ vec4 g1=texture2D(uRock,vP.xz*1.35+.2), g2=texture2D(uRock,rot(.9)*vP.xz*3.1); float stony=smoothstep(.30,.62,-hg.g*.95+(g2.b-.5)*.45+(n1.r-.5)*.5)*(1.-.55*mo); vec3 gr=mix(vec3(.040,.040,.044),vec3(.128,.108,.092),smoothstep(.2,.9,g1.b*.5+g2.b*.5))*(.6+.7*n2.r); falb=mix(falb,gr,stony*.9); fm=mix(fm,(g1.rg-.5)*1.1+(g2.rg-.5)*.9,stony); fao=mix(fao,g1.a*g2.a,stony); }
       // sand, combed by wind above and water below
 #ifdef LITE
       vec4 sd=vec4(.5,.5,.5,1.), sd2=vec4(.5,.5,.5,1.); if(forest<.996){ sd=texture2D(uSand,rot(.12)*vP.xz*vec2(.55,.72)+vec2(n1.r*.2,n2.r*.05)); sd2=texture2D(uSand,vP.zx*1.9); }
@@ -1016,6 +1019,7 @@ ${
     uPulse: PULSE,
     uGlade: GLADE,
     uCirc: { value: new THREE.Vector2(CIRCLE.x, CIRCLE.z) },
+    uRock: U.uRock,
     uMyc: { value: myc.tex },
     uFloor: U.uFloor,
     uFloorC: U.uFloorC,

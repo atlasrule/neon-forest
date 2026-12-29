@@ -1,4 +1,5 @@
 // Fungi, ferns, grass, fallen leaves and rocks.
+import { STRATA, strataMaps } from './strata.js';
 import * as THREE from 'three';
 import { mat, U } from './glsl.js';
 import { rng, lerp, clamp, sstep, MAP, HALF, GLADE, LITTER } from './world.js';
@@ -984,43 +985,73 @@ export function rockGeo(detail, seed = 3) {
   }
   return build(pos, null, aA, idx);
 }
-// defs: BEDS for the canyon's wall (its beds differ in colour, water seeps down it), BASALT for columns. aA.y says which bed, which column
+// defs: BEDS for the bedrock (beds, joints and grain come from the same table the shape was cut with), LOOSE for a block of it that lies about, BASALT for columns.
+// aA: [how hidden, tone or which column, height in the pile of beds, moon kept away]
 export const rockMaterial = (defs = {}, extra = {}) =>
   mat(
     /* glsl */ `
   attribute vec4 aA, iA, iB; varying vec3 vP, vN, vR; varying vec4 vI; varying float vC,vM;
 #if defined(BEDS) || defined(BASALT)
-  varying float vB;
+  varying float vB, vY;
 #endif
   void main(){
+    vec4 w=instanceMatrix*vec4(position,1.); vP=w.xyz; mat3 m=mat3(instanceMatrix); vN=normalize(m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])))); vI=iA; vC=aA.x; vM=1.-aA.w; vR=rip(w.xyz); gl_Position=projectionMatrix*viewMatrix*w;
 #if defined(BEDS) || defined(BASALT)
-    vB=aA.y;
+    vB=aA.y; vY=aA.z;
 #endif
-    vec4 w=instanceMatrix*vec4(position,1.); vP=w.xyz; mat3 m=mat3(instanceMatrix); vN=normalize(m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])))); vI=iA; vC=aA.x; vM=1.-aA.w; vR=rip(w.xyz); gl_Position=projectionMatrix*viewMatrix*w; }`,
+#ifdef LOOSE
+    vI=vec4(iA.x,iA.y,0.,0.); vY=iA.z+position.y*length(m[1])*.6;
+#endif
+  }`,
     /* glsl */ `
   uniform sampler2D uRock, uSkin; varying vec3 vP, vN, vR; varying vec4 vI; varying float vC,vM;
 #if defined(BEDS) || defined(BASALT)
-  varying float vB; uniform vec4 uFall;
+  varying float vB, vY; uniform vec4 uFall;
+#endif
+#ifdef BEDS
+  ${STRATA}
 #endif
   void main(){
-    vec3 V=cameraPosition-vP; float L=length(V); V/=L; vec3 N=normalize(vN), w=pow(abs(N),vec3(5.)); w/=w.x+w.y+w.z; vec3 q=vP*.62+vI.y*3.;
+    vec3 V=cameraPosition-vP; float L=length(V); V/=L; vec3 N=normalize(vN), w=pow(abs(N),vec3(5.)); w/=w.x+w.y+w.z; vec3 q=vP*.62+vI.y*3.; float k=2.1/(1.+L*.06), crack=0.;
 #ifdef BEDS
-    q=vP*vec3(.34,.92,.34);          // split along the beds, not like dried mud
-#elif defined(BASALT)
-    q=vP*vec3(1.5,1.1,1.5)+vB*7.;    // fine grained, and no crack runs on into the next column
+    vec4 bd, kd; vec3 dj; strata(vP,vY,bd,kd,dj);
+    float up=abs(N.y), side=1.-smoothstep(.45,.85,up), hard=smoothstep(.3,.6,kd.x);
+    // the grain runs along the beds: long thin layers in clay, slanting ones in sand that a river once laid down; every block has its own piece of it
+    float in_=(vY-bd.x), slant=hard*(fract(kd.z*.37)-.5)*1.1; vec2 off=vec2(kd.w*7.3,kd.z*.61);
+    // seen along either set of joints, never along the bumps of the surface, or it would swirl like wood
+    vec2 rn=vec2(dot(vP.xz,J2),dot(vP.xz,J1)); float pk=smoothstep(.35,.65,abs(dot(N.xz,J2))/(abs(dot(N.xz,J1))+abs(dot(N.xz,J2))+1e-4)), run=mix(rn.x,rn.y,pk), hs=mix(.30,.46,hard), vs=mix(1.9,.80,hard); vec2 qt=vP.xz*.55+off;
+    vec4 ta=texture2D(uRock,vec2(rn.x*hs,(in_+rn.x*slant*.35)*vs)+off), tc=texture2D(uRock,vec2(rn.y*hs,(in_+rn.y*slant*.35)*vs)+off.yx), ts=mix(ta,tc,pk), tt=texture2D(uRock,qt), t=mix(tt,ts,side);
+    float lam=mix(texture2D(uNoise,vec2(rn.x*.05+kd.w,(in_+rn.x*slant*.35)*mix(2.4,1.3,hard)+kd.z*.31)).r,texture2D(uNoise,vec2(rn.y*.05+kd.w,(in_+rn.y*slant*.35)*mix(2.4,1.3,hard)+kd.z*.31)).r,pk);
+    vec3 T=normalize(vec3(-N.z,0.,N.x)+1e-4), M=normalize(N+(T*(ts.r-.5)+vec3(0.,1.,0.)*(ts.g-.5)*1.3)*k*side+vec3(tt.r-.5,0.,tt.g-.5)*k*(1.-side)*.8);
+#ifndef LOOSE
+    // and it has cracked where it is really jointed: thin upright lines through one bed at a time, open seams between the beds
+    float ww=.005+L*.0009, a1=1.-smoothstep(.75,.97,abs(dot(N.xz,J1))), a2=1.-smoothstep(.75,.97,abs(dot(N.xz,J2))), fd=1.-smoothstep(14.,42.,L);
+    float jag=(ts.b-.5)*.07, open_=smoothstep(.40,.60,texture2D(uNoise,vP.xz*.13+vec2(vY*.21,kd.z*.17)).g+(kd.w-.5)*.35); crack=max((1.-smoothstep(ww*.4,ww*1.7,abs(dj.x+jag)))*a1,(1.-smoothstep(ww*.4,ww*1.7,abs(dj.y+jag)))*a2)*mix(.35,.9,hard)*open_;
+    crack=max(crack,(1.-smoothstep(ww*.6,ww*2.6,abs(dj.z+jag*.5)))*side*(.35+.5*open_))*fd;
+#endif
+#else
+#ifdef BASALT
+    q=vP*vec3(.95,mix(.95,.16,1.-w.y),.95)+vB*7.;    // drawn out along the column, and nothing runs on into the next one
 #endif
     if(uTrip>.01) q+=(textureLod(uNoise,vP.xz*.21+vP.y*.27+uTime*.0035,0.).rgb-.5)*.30*uTrip;
-    vec4 a=texture2D(uRock,q.zy), b=texture2D(uRock,q.xz), d=texture2D(uRock,q.xy), t=a*w.x+b*w.y+d*w.z; float k=2.1/(1.+L*.06);
+    vec4 a=texture2D(uRock,q.zy), b=texture2D(uRock,q.xz), d=texture2D(uRock,q.xy), t=a*w.x+b*w.y+d*w.z;
     vec3 M=normalize(N+(vec3(0.,a.g-.5,a.r-.5)*w.x+vec3(b.r-.5,0.,b.g-.5)*w.y+vec3(d.r-.5,d.g-.5,0.)*w.z)*k);
+#endif
     float ground=textureLod(uHgt,wuv(vP.xz),0.).r, wet=1.-smoothstep(.10,.75,vP.y-uTide), ao=t.a*(1.-.6*vC)*mix(.35,1.,smoothstep(-.05,.30,vP.y-ground)); float n=texture2D(uNoise,vP.xz*.35+vP.y*.2).r, n2=texture2D(uNoise,vP.zx*1.3+vP.y).r;
     vec3 al=mix(vec3(.045,.044,.050),vec3(.165,.155,.155),smoothstep(.2,.9,t.b))*(.65+.7*n);
 #ifdef BEDS
-    // some beds are sandy and warm, some clay and cold. Water seeps out between them and draws dark, shining streaks; the spray keeps everything near the fall wet
-    al*=mix(vec3(.66,.74,.84),vec3(1.42,1.22,1.02),vB); float side=1.-smoothstep(.35,.8,abs(N.y)), spray=exp(-length(vP.xz-uFall.xy)*.34)*(1.-.5*smoothstep(uFall.z+2.,uFall.w,vP.y));
-    float seep=smoothstep(.54,.70,texture2D(uNoise,vec2((vP.x-vP.z)*.10,vP.y*.012+.3)).r+.10*n2)*side; wet=max(wet*.8,max(seep*.75,spray*.95)); float moss=smoothstep(.36,.56,n+.15*n2+.16*spray+.10*seep)*smoothstep(-.10,.55,N.y+(b.b-.5)*.5)*(1.-.35*wet);
+    // sand is warm and pale, clay cold and dark; inside a bed thin layers take turns, and each block has weathered a little differently
+    al=mix(vec3(.040,.041,.047),vec3(.135,.113,.094),kd.y)*(.55+.9*lam)*(.62+.62*t.b)*(.80+.40*kd.w)*(.8+.4*n); al*=1.-.62*crack; ao*=1.-.30*crack;
+    // water comes out where a hard bed lies on a tight one and runs down from there; the spray keeps everything near the fall wet
+    float spray=exp(-length(vP.xz-uFall.xy)*.34)*(1.-.5*smoothstep(uFall.z+2.,uFall.w,vP.y));
+    float seep=smoothstep(.54,.70,texture2D(uNoise,vec2(run*.13,vP.y*.012+.3)).r+.10*n2)*side; wet=max(wet*.8,max(seep*.75,spray*.95)); al=mix(al,al*vec3(.55,.50,.50),smoothstep(.50,.62,texture2D(uNoise,vec2(run*.31+.4,vP.y*.02)).r)*side*.6);
+    // moss sits on shelves and in the seams, grows up out of the earth, and what falls from the trees collects on top
+    float shelf=smoothstep(.35,.85,N.y+(tt.b-.5)*.4), foot=1.-smoothstep(.0,.9,vP.y-ground+(n2-.5)*.7), land=smoothstep(.4,1.6,vP.y-uTide);
+    float moss=(max(smoothstep(.34,.56,n+.15*n2+.16*spray+.10*seep)*shelf,max(foot*.85*smoothstep(.3,.6,n2+.2*n),crack*.5*smoothstep(.45,.6,n)))+.35*foot*shelf)*land*(1.-.35*wet); moss=min(moss,1.);
 #elif defined(BASALT)
-    // fine grained and nearly black; every column is broken across, each at its own heights
-    al=mix(al,vec3(.075,.076,.082),.45)*vec3(.40,.43,.50)*(.8+.5*vB); float jy=vP.y*(1.5+vB)+vB*9., jd=abs(fract(jy)-.5), joint=smoothstep(.455,.495,jd)*(1.-smoothstep(.3,.7,abs(N.y))); al*=1.-.75*joint; ao*=1.-.4*joint; M=normalize(M+vec3(0.,(fract(jy)-.5)*.22,0.)*(1.-abs(N.y)));
+    // nearly black. It split a hand's breadth at a time as the cold went in: bands across every face, a seventh of its width, and now and then a joint right through
+    float by=vP.y/.082+vB*31., bb=abs(fract(by)-.5), band=smoothstep(.36,.5,bb), upr=1.-smoothstep(.3,.7,abs(N.y)), fb=1.-smoothstep(5.,16.,L), tile=step(.5,texture2D(uNoise,vec2(floor(by)*.173,vB)).r);
+    al=mix(al,vec3(.075,.076,.082),.68)*vec3(.40,.43,.50)*(.8+.5*vB)*(1.-(.20*band+.12*tile-.06)*upr*fb); float jy=vP.y*(.38+.4*vB)+vB*9., jd=abs(fract(jy)-.5), joint=smoothstep(.482,.497,jd)*upr*step(.35,fract(vB*17.3)); al*=1.-.6*joint; ao*=1.-.4*joint; M=normalize(M+vec3(0.,(fract(by)-.5)*.40*fb+(fract(jy)-.5)*.12,0.)*upr);
     float moss=smoothstep(.50,.66,n+.15*n2)*smoothstep(.45,.9,N.y)*(1.-wet)*smoothstep(1.4,3.4,vP.y);
 #else
     float moss=smoothstep(.45,.62,n+.15*n2)*smoothstep(.05,.7,N.y)*(1.-wet);
@@ -1032,7 +1063,7 @@ export const rockMaterial = (defs = {}, extra = {}) =>
     al=mix(al,vec3(.024,.056,.026)*(.4+1.4*s.b),moss*.92);
 #endif
     float li=smoothstep(.55,.62,n2)*(1.-moss)*(1.-wet);
-#ifdef BASALT
+#if defined(BASALT) || defined(BEDS)
     li*=.22;
 #endif
     al=mix(al,vec3(.13,.145,.125),li*.6); al*=1.-.55*wet;
@@ -1044,6 +1075,6 @@ export const rockMaterial = (defs = {}, extra = {}) =>
     c+=vR*(.03+.08*pow(1.-max(dot(M,V),0.),2.)); finish(mistR(c,vP),1.);
   }`,
     {},
-    { uRock: U.uRock, uSkin: U.uSkin, ...extra },
+    { uRock: U.uRock, uSkin: U.uSkin, ...('BEDS' in defs ? strataMaps() : {}), ...extra },
     defs,
   );
