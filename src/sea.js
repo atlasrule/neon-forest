@@ -1,5 +1,5 @@
 // Surf with real shoaling physics, and the things that live under it.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { mat, U } from './glsl.js';
 import { rng, lerp, clamp, sstep, SURF, WALK, shoreZ, seaward, height, surfJS, swashJS, Field } from './world.js';
 

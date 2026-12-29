@@ -1,5 +1,5 @@
 // A small cave the sea has worked out of the headland: a body of bedded rock with a hollow taken from it, skinned like the trees are.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { noise3 } from './sculpt.js';
 import { clamp, LAND, height } from './world.js';
 import { lie, relief, rock } from './strata.js';

@@ -1,6 +1,6 @@
 // Shared uniforms + GLSL. Every material in the world reads the same uniform objects,
 // so one light-pulse, one moon and one music envelope touch everything at once.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { real, NIGHT } from './lean.js';
 
 const v4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, -999, 0, 0));

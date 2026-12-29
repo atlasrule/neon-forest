@@ -1,5 +1,6 @@
 // Fresh water: the stream and the tide pools, one mesh and one draw. And who lives in the pools.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
+import { pans } from './geology.js';
 import { mat, U } from './glsl.js';
 import { SURF, LAND, height, rng, noise2, clamp } from './world.js';
 
@@ -32,7 +33,7 @@ export function makeWater(scene) {
         }
       }
     });
-  for (const p of LAND.pools) {
+  for (const p of [...LAND.pools, ...pans()]) {
     const c = pos.length / 3,
       n = 22;
     add(p.x, p.y, p.z, [0, p.seed * 40, 0, 1], [1, 0, p.r, p.d]);
@@ -74,7 +75,7 @@ export function makeWater(scene) {
       c+=mo-mo*1.25/(1.+dot(mo,vec3(.6)));                   // nothing holds the moon down here
 #endif
       float fk=texture2D(uNoise,vP.xz*2.3+f*t*-.05).a, foam=smoothstep(.03,.10,vW.z)*(1.-pool)*smoothstep(.56,.80,A.r*.5+B.r*.5+(fk-.5)*.55+(1.-e)*.08)*(1.-.75*smoothstep(5.,18.,L)); c+=vec3(.24,.27,.30)*nl*foam*.75;
-      if(pool>.5&&L<40.) c+=sparkle(vP.xz,normalize(V.xz+1e-4),abs(V.y),L,.0006,0.)*.55;
+      if(pool>.5&&L<40.) c+=sparkle(vP.xz,normalize(V.xz+1e-4),abs(V.y),L,.0006,0.)*.55*step(vP.y,1.5);   // sea water glows, rain does not
       c+=rip(vP)*.10*(.3+fr); a*=mix(1.,smoothstep(.0,.035,hh),pool); finish(mistR(c,vP),a*clamp(mix(mix(.66,.94,deep),mix(.40,.88,deep),pool)+fr*.5+foam*.4,0.,1.)); }`,
       { transparent: true, depthWrite: false, side: THREE.DoubleSide },
       {},

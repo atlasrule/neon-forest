@@ -1,5 +1,5 @@
 // Gnomes. Shy, curious, seldom seen. One instanced draw call; the skeleton lives in the shader.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { mat, U } from './glsl.js';
 import { rng, lerp, clamp, height, seaward, noise2, sstep } from './world.js';
 

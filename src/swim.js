@@ -1,5 +1,5 @@
 // Swimming. Water carries you as soon as your feet no longer reach the ground; you go where you look, or where your arms push you.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { mat, U } from './glsl.js';
 import { NIGHT } from './lean.js';
 import { rng, clamp, lerp, sstep, WALK, height, seaward, shoreZ, noise2, Field } from './world.js';

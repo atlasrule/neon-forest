@@ -697,7 +697,7 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
         0.4 * Math.exp(-(((t - 13) / 8) ** 2)) +
         0.34 * sstep(L - 26, L - 14, t) +
         (t < -o.b ? 0.4 : 0);
-      return v < 0.12 ? -0.6 : 0.35 + 1.9 * sstep(0.12, 0.5, v) * (0.55 + 0.9 * Math.abs(noise2(t * 0.23, 3)) * 2);
+      return v < 0.12 ? -0.6 : 0.3 + 1.15 * sstep(0.12, 0.5, v) * (0.55 + 0.9 * Math.abs(noise2(t * 0.23, 3)) * 2);
     };
     story.faults.push({ x: dyke.x, z: dyke.z, dx: dyke.dx, dz: dyke.dz, off: 0, throw: -0.65 });
     for (let t = dyke.from; t < L; t += 0.5)
@@ -1069,7 +1069,7 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
     EM[k] = c > 0 ? thin - (1 - c) * 1.2 + Math.min(0.42, g * 1.15) : -1;
     if (EM[k] < 0.1) continue;
     const e = emerge(lieIn(story, x, y, z), 0, EM[k]);
-    if (e > -0.2) ST[k] = Math.min(ST[k], e > 0 ? 0 : -e * 4);
+    if (e > -0.2) ST[k] = Math.min(ST[k], e > 0 ? 0.6 : 0.6 - e * 9);
   }
   const thinAt = (x, z) => {
     const X = clamp((x + H) * 2 - 0.5, 0, M - 1.001),

@@ -1,5 +1,5 @@
 // Star-pods: seven sleeping flowers. Sung to, they open, and there is a piece of sky inside.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { mat, U } from './glsl.js';
 import { noise2 } from './world.js';
 export function podGeo(hi) {

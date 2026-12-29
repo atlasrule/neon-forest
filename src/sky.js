@@ -3,7 +3,7 @@
 //  · the Milky Way is baked once in galactic coordinates at 4096 x 1024 and turns with the stars
 //  · air: moonlight scattered by air and haze, airglow, extinction and reddening near the horizon, thin cloud
 //  · the result is also painted into a small map that sea, wet sand, skin and mist reflect
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { mat, U } from './glsl.js';
 import { rng, clamp, lerp, sstep } from './world.js';
 import { NIGHT } from './lean.js';

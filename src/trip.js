@@ -1,6 +1,6 @@
 // The mushroom that lets you see. One number, uTrip (0..1), and one slow heartbeat, uBeat, reach every material in the wood;
 // nothing is laid over the picture and the camera is never touched. What was always there simply becomes visible.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { mat, U, pal } from './glsl.js';
 import { rng, clamp, lerp, sstep, height, seaward, onPath, CIRCLE, bank, WALK, Grid } from './world.js';
 import { PX } from './fx.js';

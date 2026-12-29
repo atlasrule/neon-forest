@@ -6,7 +6,7 @@
 //   joints as far apart as the bed is thick ........... Bai & Pollard 2000, fracture spacing in layered rocks
 //   blocks bounded by joints, with rounded edges ...... Paris et al. 2020, Modeling Rocky Scenery using Implicit Blocks
 //   what carries weight wears slowly ................... Bruthans et al. 2014, Sandstone landforms shaped by negative feedback
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { clamp, lerp, noise2, LAND } from './world.js';
 import { beds, which, LOW, STEP, lieIn, firm } from './pile.js';
 

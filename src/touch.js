@@ -1,5 +1,5 @@
 // How the wood feels you: plants that stay bent where you passed, footprints, what comes near when you are still, and what the hands feel.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { U, mat, pal } from './glsl.js';
 import { clamp, lerp, sstep, height, seaward, swashJS } from './world.js';
 

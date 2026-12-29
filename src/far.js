@@ -1,5 +1,5 @@
 // What lies beyond walking distance: three ranges of hills, each paler than the last. And moonbeams.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { mat } from './glsl.js';
 import { rng, lerp, sstep } from './world.js';
 import { noise3 } from './sculpt.js';

@@ -1,6 +1,6 @@
 // One endless surface. Cells within cells within cells, the way skin, moss and lichen grow, baked once as slope + height + growth rings.
 // lace() lays it on real matter at whatever size the eye can just resolve, so coming closer always uncovers something smaller.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { U } from './glsl.js';
 export function bakeFractal(renderer) {
   const t = new THREE.WebGLRenderTarget(1024, 1024, {

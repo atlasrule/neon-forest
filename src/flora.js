@@ -1,6 +1,7 @@
 // Fungi, ferns, grass, fallen leaves and rocks.
 import { STRATA, strataMaps } from './strata.js';
-import * as THREE from 'three';
+import { CAP } from './pile.js';
+import * as THREE from '../vendor/three.module.js';
 import { mat, U } from './glsl.js';
 import { rng, lerp, clamp, sstep, MAP, HALF, GLADE, LITTER, LAND } from './world.js';
 import { relief } from './lean.js';
@@ -998,6 +999,9 @@ export const rockMaterial = (defs = {}, extra = {}) =>
   mat(
     /* glsl */ `
   attribute vec4 aA, iA, iB; varying vec3 vP, vN, vR; varying vec4 vI; varying float vC,vM;
+#ifdef FOSSIL
+  varying vec3 vO;
+#endif
 #if defined(BEDS) || defined(BASALT)
   varying float vB, vY;
 #endif
@@ -1011,17 +1015,24 @@ export const rockMaterial = (defs = {}, extra = {}) =>
 #if defined(BEDS) || defined(BASALT)
     vB=aA.y; vY=aA.z;
 #endif
-#ifdef LOOSE
+#if defined(LOOSE) && defined(BEDS)
     vI=vec4(iA.x,iA.y,iA.w,0.); vY=iA.z+position.y*length(m[1])*.6;
+#endif
+#ifdef FOSSIL
+    vO=position;
 #endif
   }`,
     /* glsl */ `
   uniform sampler2D uRock, uSkin; varying vec3 vP, vN, vR; varying vec4 vI; varying float vC,vM;
+#ifdef FOSSIL
+  varying vec3 vO;
+#endif
 #if defined(BEDS) || defined(BASALT)
   varying float vB, vY; uniform vec4 uFall, uDyke; uniform vec2 uDyke2;
 #endif
 #if defined(BEDS) || defined(DYKE)
   ${STRATA}
+  #define CAPFOOT ${(CAP - 2.3).toFixed(2)}
 #endif
   void main(){
     vec3 V=cameraPosition-vP; float L=length(V); V/=L; vec3 N=normalize(vN), w=pow(abs(N),vec3(5.)); w/=w.x+w.y+w.z; vec3 q=vP*.62+vI.y*3.; float k=2.1/(1.+L*.06), crack=0.;
@@ -1041,6 +1052,8 @@ export const rockMaterial = (defs = {}, extra = {}) =>
     float lam=mix(texture2D(uNoise,vec2(rn.x*.05+kd.w,(in_+rn.x*slant*.35)*mix(2.4,1.3,hard)+kd.z*.31)).r,texture2D(uNoise,vec2(rn.y*.05+kd.w,(in_+rn.y*slant*.35)*mix(2.4,1.3,hard)+kd.z*.31)).r,pk);
     vec3 T=normalize(vec3(-N.z,0.,N.x)+1e-4), M=normalize(N+(T*(ts.r-.5)+vec3(0.,1.,0.)*(ts.g-.5)*1.3)*k*side+vec3(tt.r-.5,0.,tt.g-.5)*k*(1.-side)*.8);
 #ifndef LOOSE
+    // some bed tops still show the bottom of the river that laid them down: its ripples, all running one way
+    float rip_=(1.-side)*hard*step(.45,fract(kd.z*.618))*smoothstep(.40,.58,texture2D(uNoise,vP.xz*.10+kd.z*.3).g)*(1.-smoothstep(9.,22.,L)); if(rip_>.02){ float ph=dot(vP.xz,vec2(.62,.78))*58.+(texture2D(uNoise,vP.xz*.16).r-.5)*16.; M=normalize(M+vec3(.62,0.,.78)*(cos(ph)+.35*cos(ph*2.+.6))*.38*rip_); lam=mix(lam,lam*.75+.3*(.5+.5*sin(ph)),rip_); }
     // and it has cracked where it is really jointed: thin upright lines through one bed at a time, open seams between the beds
     float ww=.005+L*.0009, a1=1.-smoothstep(.75,.97,abs(dot(N.xz,J1))), a2=1.-smoothstep(.75,.97,abs(dot(N.xz,J2))), fd=1.-smoothstep(14.,42.,L);
     float jag=(ts.b-.5)*.07, open_=smoothstep(.40,.60,texture2D(uNoise,vP.xz*.13+vec2(vY*.21,kd.z*.17)).g+(kd.w-.5)*.35); crack=max((1.-smoothstep(ww*.4,ww*1.7,abs(dj.x+jag)))*a1,(1.-smoothstep(ww*.4,ww*1.7,abs(dj.y+jag)))*a2)*mix(.35,.9,hard)*open_;
@@ -1048,7 +1061,7 @@ export const rockMaterial = (defs = {}, extra = {}) =>
 #endif
 #else
 #ifdef BASALT
-    q=vP*vec3(.95,mix(.95,.16,1.-w.y),.95)+vB*7.;    // drawn out along the column, and nothing runs on into the next one
+    q=vP*vec3(.95,mix(.95,.42,1.-w.y),.95)+vB*7.;    // drawn out along the column, and nothing runs on into the next one
 #endif
     if(uTrip>.01) q+=(textureLod(uNoise,vP.xz*.21+vP.y*.27+uTime*.0035,0.).rgb-.5)*.30*uTrip;
     vec4 a=texture2D(uRock,q.zy), b=texture2D(uRock,q.xz), d=texture2D(uRock,q.xy), t=a*w.x+b*w.y+d*w.z;
@@ -1077,7 +1090,12 @@ export const rockMaterial = (defs = {}, extra = {}) =>
 #endif
     // water comes out where a hard bed lies on a tight one and runs down from there; the spray keeps everything near the fall wet
     float spray=exp(-length(vP.xz-uFall.xy)*.34)*(1.-.5*smoothstep(uFall.z+2.,uFall.w,vP.y));
-    float seep=smoothstep(.54,.70,texture2D(uNoise,vec2(run*.13,vP.y*.012+.3)).r+.10*n2)*side; wet=max(wet*.8,max(seep*.75,spray*.95)); al=mix(al,al*vec3(.55,.50,.50),smoothstep(.50,.62,texture2D(uNoise,vec2(run*.31+.4,vP.y*.02)).r)*side*.6);
+    float seep=smoothstep(.54,.70,texture2D(uNoise,vec2(run*.13,vP.y*.012+.3)).r+.10*n2)*side; 
+#ifndef LOOSE
+    // the cap drinks the rain, the clay under it does not: all along that one level the water comes out again, wherever you look
+    float spring=exp(-pow((vY-CAPFOOT+.35)/.42,2.))*smoothstep(.30,.62,texture2D(uNoise,vec2(run*.06+.7,.4)).r+.12)+.55*smoothstep(-1.9,-.1,vY-CAPFOOT)*(1.-smoothstep(-.1,.0,vY-CAPFOOT))*smoothstep(.52,.62,texture2D(uNoise,vec2(run*.19,vP.y*.015+.6)).r); spring*=side; seep=max(seep,spring);
+#endif
+    wet=max(wet*.8,max(seep*.75,spray*.95)); al=mix(al,al*vec3(.55,.50,.50),smoothstep(.50,.62,texture2D(uNoise,vec2(run*.31+.4,vP.y*.02)).r)*side*.6);
     // moss sits on shelves and in the seams, grows up out of the earth, and what falls from the trees collects on top
     float shelf=smoothstep(.35,.85,N.y+(tt.b-.5)*.4), foot=1.-smoothstep(.0,FOOT,vP.y-ground+(n2-.5)*FOOT*.8), land=smoothstep(.4,1.6,vP.y-uTide);
     float moss=(max(smoothstep(.34,.56,n+.15*n2+.16*spray+.10*seep)*shelf,max(foot*.85*smoothstep(.3,.6,n2+.2*n),crack*.5*smoothstep(.45,.6,n)))+.35*foot*shelf)*land*(1.-.35*wet);
@@ -1085,13 +1103,19 @@ export const rockMaterial = (defs = {}, extra = {}) =>
     moss*=.25+.95*smoothstep(.35,.95,gh.a+(n-.5)*.7+(n2-.5)*.25);     // out in the open it dries: bare stone there, green only where the ground keeps it damp
 #endif
     moss=min(moss,1.);
+#elif defined(FOSSIL)
+    t=mix(texture2D(uRock,vec2(atan(vO.z,vO.x)*.55,vO.y*.10+vI.y*7.)),texture2D(uRock,vO.xz*.22+vI.y*5.),smoothstep(.90,.99,abs(vO.y))); M=normalize(N+(t.r-.5)*.5*vec3(N.z,.3,-N.x)); ao=t.a*mix(.45,1.,smoothstep(-.02,.16,vP.y-ground));
+    // quartz where there was wood: rings across the break, stained by iron and a little manganese, and polished by the weather; bark along the side
+    float end_=smoothstep(.90,.99,abs(vO.y)), rr=length(vO.xz)*(1.+.10*(texture2D(uNoise,vO.xz*.35+vI.y).r-.5)), ring=.5+.5*sin(rr*38.+4.*texture2D(uNoise,vO.xz*.6+vI.y*3.).g), tint=texture2D(uNoise,vO.xz*.30+vI.y*5.+vO.y*.05).r; vec3 agate=mix(mix(vec3(.135,.062,.044),vec3(.170,.122,.072),smoothstep(.36,.52,tint)),vec3(.20,.19,.18),smoothstep(.54,.66,tint)); agate=mix(agate,vec3(.055,.045,.060),smoothstep(.62,.70,texture2D(uNoise,vO.xz*.7+.3+vI.y).b)*.8)*(.72+.34*ring);
+    float split=smoothstep(.93,1.,abs(cos(atan(vO.z,vO.x)*2.5+vI.y*6.)))*smoothstep(.25,.8,rr); agate*=1.-.5*split; vec3 bark=mix(vec3(.060,.045,.038),vec3(.150,.105,.075),t.b)*(.6+.7*n); al=mix(bark,agate,end_); wet=max(wet,end_*.55);
+    float moss=smoothstep(.45,.62,n+.15*n2)*smoothstep(.35,.85,N.y)*(1.-end_)*.8;
 #elif defined(BASALT)
     // nearly black. It split a hand's breadth at a time as the cold went in: bands across every face, a seventh of its width, and now and then a joint right through
     float by=vP.y/.082+vB*31., bb=abs(fract(by)-.5), band=smoothstep(.36,.5,bb), upr=1.-smoothstep(.3,.7,abs(N.y)), fb=1.-smoothstep(5.,16.,L), tile=step(.5,texture2D(uNoise,vec2(floor(by)*.173,vB)).r);
-    al=mix(al,vec3(.075,.076,.082),.68)*vec3(.40,.43,.50)*(.8+.5*vB)*(1.-(.20*band+.12*tile-.06)*upr*fb); float jy=vP.y*(.38+.4*vB)+vB*9., jd=abs(fract(jy)-.5), joint=smoothstep(.482,.497,jd)*upr*step(.35,fract(vB*17.3)); al*=1.-.6*joint; ao*=1.-.4*joint; M=normalize(M+vec3(0.,(fract(by)-.5)*.40*fb+(fract(jy)-.5)*.12,0.)*upr);
+    al=vec3(.036,.038,.044)*(.86+.25*t.b)*(.75+.6*vB)*(.75+.5*n)*(1.-(.26*band+.16*tile-.08)*upr*fb); al=mix(al,vec3(.060,.046,.036),smoothstep(.52,.70,n2)*smoothstep(.45,.65,n)*.55); M=normalize(mix(N,M,.40)); ao*=mix(1./max(t.a,.3),1.,.35); float jy=vP.y*(.38+.4*vB)+vB*9., jd=abs(fract(jy)-.5), joint=smoothstep(.482,.497,jd)*upr*step(.35,fract(vB*17.3)); al*=1.-.6*joint; ao*=1.-.4*joint; M=normalize(M+vec3(0.,(fract(by)-.5)*.40*fb+(fract(jy)-.5)*.12,0.)*upr);
 #ifdef DYKE
     // its columns lie across it: from the side you look at their ends
-    vec2 kq=vP.xz-uDyke.xy; float acr=smoothstep(.35,.7,abs(N.x*uDyke.w-N.z*uDyke.z)); vec2 cm=comb(vec2(dot(kq,uDyke.zw),vP.y),5.); float seam=(1.-smoothstep(.001+L*.0005,.009+L*.0010,cm.x+(t.g-.5)*.012))*acr*smoothstep(.44,.60,texture2D(uNoise,vec2(dot(kq,uDyke.zw)*.11,vP.y*.14)).r)*(1.-smoothstep(14.,34.,L)); al=vec3(.060,.062,.068)*(.62+.8*t.b)*(.7+.6*mix(.5,cm.y,acr*.6))*(1.-.6*seam); ao=t.a*(1.-.6*vC)*(1.-.5*seam); al=mix(al,al*vec3(1.5,1.12,.86),smoothstep(.55,.7,n2)*.6);
+    vec2 kq=vP.xz-uDyke.xy; float acr=smoothstep(.35,.7,abs(N.x*uDyke.w-N.z*uDyke.z)); vec2 cm=comb(vec2(dot(kq,uDyke.zw),vP.y),5.); float seam=(1.-smoothstep(.0+L*.0004,.006+L*.0008,cm.x+(t.g-.5)*.012))*acr*smoothstep(.44,.60,texture2D(uNoise,vec2(dot(kq,uDyke.zw)*.11,vP.y*.14)).r)*(1.-smoothstep(14.,34.,L)); al=vec3(.060,.062,.068)*(.62+.8*t.b)*(.7+.6*mix(.5,cm.y,acr*.6))*(1.-.38*seam)*(.8+.45*n); ao=mix(1.,t.a,.7)*(1.-.6*vC)*(1.-.2*seam); al=mix(al,al*vec3(1.5,1.12,.86),smoothstep(.55,.7,n2)*.6);
 #endif
     float moss=smoothstep(.50,.66,n+.15*n2)*smoothstep(.45,.9,N.y)*(1.-wet)*smoothstep(1.4,3.4,vP.y);
 #else

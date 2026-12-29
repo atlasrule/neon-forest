@@ -1,6 +1,6 @@
 // The bakery: materials are built as real relief once, at load, and photographed into tiling maps.
 //   maps:  RG tangent normal · B height · A cavity (ambient occlusion)
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { AA, dry } from './lean.js';
 import { U } from './glsl.js';
 import { rng } from './world.js';

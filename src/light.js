@@ -6,7 +6,7 @@
 // Neighbouring groups are baked into different colour channels (six in all), which is how hundreds of separate lights fit into two pictures.
 import { info as about, light } from './load.js';
 import { once, relief } from './lean.js';
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { U, pal } from './glsl.js';
 import { MAP, HALF, clamp, lerp, sstep, splat, glowMap, bakeGlow, onPath } from './world.js';
 

@@ -1,5 +1,5 @@
 // Light you can hold: halos, fireflies, sparks, drifting mist, orbs, wands and hands.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { mat, U, pal } from './glsl.js';
 import { rng, height } from './world.js';
 const ADD = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };

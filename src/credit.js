@@ -1,5 +1,5 @@
 // The opening credit in the headset: two quiet lines that hang in the air ahead of you once, and dissolve. They stand still in the world; nothing is ever fixed to the face.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 const ease = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);

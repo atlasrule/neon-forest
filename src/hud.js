@@ -1,7 +1,7 @@
 // ?stats=1 (P hides it and brings it back): what the machine really does, on a small card. In the headset the same card hangs low in view.
 // frame   time from one picture to the next. The screen's own rhythm is its floor, so a faster game may not show here: ?bench=1 measures without that floor
 // code    our own work on the processor · gpu   the graphics chip's time, where the browser tells (Chrome mostly does, Safari does not)
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 const q = new URLSearchParams(location.search);
 export const benching = q.has('bench');
 // a measurement must see the same forest every time, down to the last firefly

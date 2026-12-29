@@ -1,6 +1,6 @@
 // Night birds. Dark on dark: a loose flock on its way somewhere, and two loners that work along the shore. Every feather is grown,
 // wings bend at shoulder and wrist, and what the air does to them (glide, bank, hurry) decides how they beat.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { mat, U } from './glsl.js';
 import { rng, clamp, lerp, sstep, height, seaward, shoreZ } from './world.js';
 

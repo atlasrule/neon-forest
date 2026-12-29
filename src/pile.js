@@ -87,8 +87,8 @@ export function emerge(Y, steep, thin) {
   const b = bedAt(Y);
   if (b.hard < 0.55) return -1;
   const m = thin + Math.min(0.42, steep * 1.15) + (b.hard - 0.8) * 0.35;
-  if (m < 0.2) return -1;
-  const k = Math.min(1, (m - 0.2) / 0.22);
+  if (m < 0.27) return -1;
+  const k = Math.min(1, (m - 0.27) / 0.2);
   // it reaches up to the bed's own top: a step at the foot, nothing at the upper end
   const up = b.y + b.t - Y;
   return up * Math.min(1, 0.95 / b.t) * k + 0.06 * k - 0.45 * (1 - k);

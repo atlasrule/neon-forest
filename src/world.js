@@ -1,7 +1,7 @@
 // Terrain, tileable noise atlas, placement and the baked neon bounce-light map.
 import { byKind } from './trees.js';
 import { lean, once, relief } from './lean.js';
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { U, mat, pal } from './glsl.js';
 import { carve } from './land.js';
 

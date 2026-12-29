@@ -4,7 +4,7 @@
 // Each frame is drawn smaller than the screen and a fraction of a dot aside, and the full picture is put together from many of them (RESOLVE).   ?taa=0 draws it whole, with MSAA
 // ?shafts=0 and ?contact=0 leave out the two half-size passes that ask how far away things are: moonlight in the mist (BEAMS), and what small things close by keep away (NEAR)
 // ?internal=0.65 fixes how much smaller; otherwise fluid() in main.js chooses, and ?bench=1 takes 0.65
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { COMMON, FRAG_OUT, RECALL, SHAFT, U, linear, waves } from './glsl.js';
 const LEVELS = 5,
   LUM = 64, // the small picture the exposure is read from

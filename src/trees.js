@@ -5,7 +5,7 @@
 //  · leaves are 3D models photographed into an atlas with their normals (bakery.js)
 import { AA, dry, note, relief } from './lean.js';
 import { get, TREES, fold, unfold } from './load.js';
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { mat, U } from './glsl.js';
 import { rng, lerp, clamp, sstep, noise2 } from './world.js';
 import { sculpt } from './sculpt.js';

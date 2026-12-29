@@ -1,6 +1,6 @@
 import { benching, tally, Hud, version } from './hud.js';
 import { bench, SIZE } from './bench.js';
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { U, pal, mat, soften } from './glsl.js';
 import { ahead, forget, share } from './load.js';
 import { Credit } from './credit.js';
@@ -39,7 +39,7 @@ import { makeFar } from './far.js';
 import { girth, treeGeos, treeMaterials, photograph, fallen, shapeOf, pack } from './trees.js';
 import { makeWater } from './water.js';
 import { caveGeo, caveSite } from './cave.js';
-import { makeRock, makeFalls, foot as ground0, onColumns, stoneOf, cobbles } from './geology.js';
+import { quarry, makeRock, makeFalls, foot as ground0, onColumns, stoneOf, cobbles } from './geology.js';
 import { weave, neighbours } from './net.js';
 import {
   mushroomGeo,
@@ -248,6 +248,7 @@ function gather(h) {
 }
 
 async function grow() {
+  quarry(U.uMoon.value); // the rock is shaped beside everything else
   const r = rng(2026),
     TG = new Grid(5),
     MG = new Grid(4),
