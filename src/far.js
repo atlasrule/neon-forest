@@ -3,10 +3,11 @@ import * as THREE from '../vendor/three.module.js';
 import { mat } from './glsl.js';
 import { rng, lerp, sstep } from './world.js';
 import { noise3 } from './sculpt.js';
+import { pieces, blocks } from './herd.js';
 export function makeFar(scene) {
   const pos = [],
     aL = [],
-    idx = [];
+    cells = [];
   [
     [272, 80, 32, 0.62, 0],
     [380, 110, 76, 0.4, 1],
@@ -15,6 +16,7 @@ export function makeFar(scene) {
     const n = [420, 360, 300][l],
       m = [10, 24, 26][l],
       b = pos.length / 3,
+      idx = [],
       W = 1.95 - l * 0.12;
     const hgt = (x, z, a) => {
       const u = (x / 60) * f,
@@ -46,11 +48,18 @@ export function makeFar(scene) {
           idx.push(k - n - 2, k - 1, k - n - 1, k - n - 1, k - 1, k);
         }
       }
+    for (const l of blocks(idx, n, m, 10, 1)) {
+      const B = new THREE.Box3(),
+        p = new THREE.Vector3();
+      for (const i of l) B.expandByPoint(p.fromArray(pos, i * 3));
+      const o = B.getBoundingSphere(new THREE.Sphere());
+      cells.push({ idx: [l], c: o.center, r: o.radius });
+    }
   });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('aL', new THREE.Float32BufferAttribute(aL, 1));
-  g.setIndex(idx);
+  g.setIndex(cells.flatMap((c) => c.idx[0]));
   g.computeVertexNormals();
   const m = new THREE.Mesh(
     g,
@@ -63,7 +72,7 @@ export function makeFar(scene) {
       { side: THREE.DoubleSide },
     ),
   );
-  m.frustumCulled = false;
+  pieces(m, cells);
   m.renderOrder = 7;
   scene.add(m);
   // moonbeams: slanting sheets of lit air; the shadow map decides where the light gets through

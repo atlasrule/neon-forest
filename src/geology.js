@@ -3,6 +3,7 @@
 // Nothing here is placed by hand: where each of them lies, the land decides (land.js), and how it looks, the weather.
 import * as THREE from '../vendor/three.module.js';
 import { noise3 } from './sculpt.js';
+import { hidden } from './herd.js';
 import { mat, soften } from './glsl.js';
 import { rockMaterial } from './flora.js';
 import { emerge } from './pile.js';
@@ -57,6 +58,7 @@ class Quarry {
     let v = 0,
       e = 0;
     this.items.forEach((it, k) => {
+      it.top = it.geos[0].attributes.position.array.reduce((m, y, i) => (i % 3 === 1 && y > m ? y : m), -9);
       it.run = it.geos.map((g, q) => {
         const { position, normal, aA } = g.attributes,
           run = [e * 4, g.index.count];
@@ -133,6 +135,8 @@ class Quarry {
       it.d = it.dist_ = d;
       it.vis = false;
       if (d > it.far || (d > it.rad + 1 && dx * f.x + dy * f.y + dz * f.z < d * 0.42 - it.rad * 1.25)) continue;
+      if (!was || jump || (this.turn + k) % 12 === 0) it.hid = hidden(h, it.pos.x, it.top, it.pos.z, it.rad);
+      if (it.hid) continue;
       it.vis = true;
       let q = 0;
       while (q < 2 && d > it.dist[q] * detail * (it.lod <= q ? 1.12 : 1)) q++;
@@ -454,7 +458,7 @@ function ledges(f, try_, tries, most, r) {
 // ================= headlands and faces =================
 // A block of the bedrock, left out in the weather until only this much of it stands. The sea eats at the height of its waves, so notches, then holes, then
 // lonely stacks come of it by themselves; on land the damp foot goes fastest and hard beds stay behind as shelves.
-function crop(T, moon) {
+export function crop(T, moon) {
   const r = rng(T.seed),
     c = Math.cos(T.yaw),
     s = Math.sin(T.yaw),
@@ -518,12 +522,31 @@ function crop(T, moon) {
     body = { f, box, bulk: worn.f, low: (x, z) => height(x, z) - 1, skip: (x, z) => edge(...ab(x, z), x, z) > 0.8 },
     walls = [],
     m = 0.4;
-  for (let z = box[2]; z < box[5]; z += m)
-    for (let x = box[0]; x < box[3]; x += m) {
-      const g = height(x, z),
-        d = f(x, T.sea && g < -0.9 ? 0.1 : g + 1.1, z);
-      if (d < 0.05 && d > -0.75) walls.push({ kind: 'rock', pos: new THREE.Vector3(x, g, z), tr: 0.24, h: 3 });
-    }
+  {
+    const nx = Math.ceil((box[3] - box[0]) / m),
+      nz = Math.ceil((box[5] - box[2]) / m),
+      D = new Float32Array(nx * nz);
+    for (let j = 0; j < nz; j++)
+      for (let i = 0; i < nx; i++) {
+        const x = box[0] + i * m,
+          z = box[2] + j * m,
+          g = height(x, z);
+        // knee, chest and head: a hollow at one height is no door
+        D[j * nx + i] =
+          T.sea && g < -0.9 ? f(x, 0.1, z) : Math.min(f(x, g + 0.75, z), f(x, g + 1.15, z), f(x, g + 1.6, z));
+      }
+    const open = (i, j) => i < 0 || j < 0 || i >= nx || j >= nz || D[j * nx + i] >= 0.05;
+    // the skin of it, and wherever stone stands right beside air, however steep
+    for (let j = 0; j < nz; j++)
+      for (let i = 0; i < nx; i++) {
+        const d = D[j * nx + i];
+        if (d >= 0.05 || (d < -0.75 && !open(i - 1, j) && !open(i + 1, j) && !open(i, j - 1) && !open(i, j + 1)))
+          continue;
+        const x = box[0] + i * m,
+          z = box[2] + j * m;
+        walls.push({ kind: 'rock', pos: new THREE.Vector3(x, height(x, z), z), tr: 0.24, h: 3 });
+      }
+  }
   const try_ = () => {
     const x = lerp(box[0], box[3], r()),
       z = lerp(box[2], box[5], r());

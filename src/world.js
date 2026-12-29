@@ -1,5 +1,6 @@
 // Terrain, tileable noise atlas, placement and the baked neon bounce-light map.
 import { byKind } from './trees.js';
+import { hidden, pieces, blocks } from './herd.js';
 import { lean, once, relief } from './lean.js';
 import * as THREE from '../vendor/three.module.js';
 import { U, mat, pal } from './glsl.js';
@@ -1054,19 +1055,11 @@ ${
   for (let e = 0; e < parts.length; e++) {
     const l = parts[e];
     if (!l.length) continue;
-    const q = new THREE.BufferGeometry();
-    q.setAttribute('position', g.attributes.position);
-    q.setAttribute('normal', g.attributes.normal);
-    q.setIndex(l);
     const b = new THREE.Box3(),
       v = new THREE.Vector3();
     for (const i of l) b.expandByPoint(v.fromBufferAttribute(g.attributes.position, i));
-    q.boundingSphere = b.getBoundingSphere(new THREE.Sphere());
-    q.boundingSphere.radius += 1;
-    const o = new THREE.Mesh(q, m.material);
-    o.renderOrder = 5;
-    m.add(o);
-    const s3 = 3,
+    const s = b.getBoundingSphere(new THREE.Sphere()),
+      s3 = 3,
       S = n / CH,
       i0 = (e % CH) * S,
       j0 = ((e / CH) | 0) * S,
@@ -1079,17 +1072,9 @@ ${
           d2 = c2 + s3;
         if (Math.max(pos[a * 3 + 1], pos[d2 * 3 + 1]) >= -2.6) R.push(a, c2, b2, b2, c2, d2);
       }
-    const g3 = new THREE.BufferGeometry();
-    g3.setAttribute('position', g.attributes.position);
-    g3.setAttribute('normal', g.attributes.normal);
-    g3.setIndex(R);
-    g3.boundingSphere = q.boundingSphere;
-    const o3 = new THREE.Mesh(g3, m.material);
-    o3.renderOrder = 5;
-    o3.visible = false;
-    m.add(o3);
-    far.push([o, o3, q.boundingSphere]);
+    far.push({ idx: [l, R], c: s.center, r: s.radius + 1 });
   }
+  pieces(m, far);
   // ?real=1: a finer one yet, 15 mm cells and 5.6 m wide, in tiles, so that what is behind you costs nothing. Each is moved from cell to cell, so its corners always stand on the same places
   const tiles = [],
     TN = 6,
@@ -1107,16 +1092,38 @@ ${
         }
       }
     }
-    for (const [a, b, s] of far) {
-      const d = Math.hypot(s.center.x - h.x, s.center.z - h.z) - s.radius;
-      b.visible = d > (b.visible ? 80 : 86);
-      a.visible = !b.visible;
+    for (const s of far) s.q = Math.hypot(s.c.x - h.x, s.c.z - h.z) - s.r > (s.q ? 80 : 86) ? 1 : 0;
+    // the two sheets that go along with you
+    for (const [L, w, k] of round) {
+      const X = Math.floor(h.x / k + 0.5) * k,
+        Z = Math.floor(h.z / k + 0.5) * k;
+      if (L.x === X && L.z === Z) continue;
+      L.x = X;
+      L.z = Z;
+      L.forEach((o, i) => {
+        const x = X + (((i % 4) + 0.5) / 4 - 0.5) * w,
+          z = Z + ((((i / 4) | 0) + 0.5) / 4 - 0.5) * w;
+        o.c.set(x, height(x, z), z);
+      });
     }
   };
-  m.geometry = new THREE.BufferGeometry();
-  m.geometry.setAttribute('position', new THREE.Float32BufferAttribute([], 3));
-  m.frustumCulled = false;
   m.renderOrder = 5;
+  const round = [],
+    cut = (o, k, c) => {
+      const w = k * c;
+      round.push([
+        pieces(
+          o,
+          blocks(o.geometry.index.array, k, k, 4, 4).map((l) => ({
+            idx: [l],
+            c: new THREE.Vector3(),
+            r: w * 0.177 + w * 0.12 + 0.6,
+          })),
+        ),
+        w,
+        c,
+      ]);
+    };
   // the fine patch: 6 cm cells, locked to the world so nothing swims
   const K = 124,
     c = 0.0625,
@@ -1139,7 +1146,7 @@ ${
         uni,
       ),
     );
-  f.frustumCulled = false;
+  cut(f, K, c);
   f.renderOrder = 4;
   m.add(f);
   // between them: 40 cm cells out to 17 m, so what stands on the ground stands on it
@@ -1156,7 +1163,7 @@ ${
         uni,
       ),
     );
-  mid.frustumCulled = false;
+  cut(mid, k2, c2);
   mid.renderOrder = 4.5;
   m.add(mid);
   m.material.tag = f.material.tag = mid.material.tag = 'ground';
@@ -1195,6 +1202,7 @@ export class Field {
     this.dist = dist;
     this.far = far;
     const split = material.all && material;
+    this.stuff = material;
     this.soft = split ? !!split.wood.soft : !!material.soft;
     this.kin = kin;
     this.sets = geos.map((g, q) => {
@@ -1285,6 +1293,10 @@ export class Field {
       it.vis = false;
       if (d > (it.far || this.far) && !it.always) continue;
       if (d > it.rad + 1 && dx * f.x + dy * f.y + dz * f.z < d * 0.42 - it.rad * 1.25) continue;
+      // is there a hill in between? asked anew a few times a second, and at once when it comes into view
+      if (!was || jump || (this.turn + (it.ask ||= 1 + ((Math.random() * 12) | 0))) % 12 === 0)
+        it.hid = !it.always && hidden(h, it.pos.x, it.pos.y + it.cy + it.rad, it.pos.z, it.rad);
+      if (it.hid) continue;
       it.vis = true;
       const k = detail * (it.big || 1);
       let q = 0;

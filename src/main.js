@@ -36,6 +36,7 @@ import {
 } from './world.js';
 import { ecology, KIND } from './ecology.js';
 import { makeFar } from './far.js';
+import { herds, survey } from './herd.js';
 import { girth, treeGeos, treeMaterials, photograph, fallen, shapeOf, pack } from './trees.js';
 import { makeWater } from './water.js';
 import { caveGeo, caveSite } from './cave.js';
@@ -247,6 +248,7 @@ function gather(h) {
   }
 }
 
+let packs = [];
 async function grow() {
   quarry(U.uMoon.value); // the rock is shaped beside everything else
   const r = rng(2026),
@@ -1166,6 +1168,8 @@ async function grow() {
   credit = new Credit(scene, renderer);
   if (q0.has('stats') && !benching) showHud();
   visions.m.visible = sky.web.visible = true;
+  survey();
+  packs = herds(scene, fields, renderer);
   say('Waking the light');
   await tick();
   sky.paint();
@@ -2780,6 +2784,7 @@ function frame(now) {
   const lod = xr && !trial ? 0.75 : Q,
     detail = lod * (xr ? 0.8 : 1.3) * (1 - 0.16 * trip.level);
   for (const F of fields) F.update(hd, f, detail, dt);
+  for (const o of packs) o.update();
   // from far out at sea the whole edge of the wood is in view
   for (const F of treeFields) F.far = 150 + 0.6 * clamp(seaward(hd.x, hd.z) - 10, 0, 180);
   below.update(dt, hd, f, detail, swim, H, xr, swim.v.length() > 0.3);

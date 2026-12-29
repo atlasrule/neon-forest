@@ -1,5 +1,6 @@
 // Surf with real shoaling physics, and the things that live under it.
 import * as THREE from '../vendor/three.module.js';
+import { pieces, blocks, seaHidden } from './herd.js';
 import { mat, U } from './glsl.js';
 import { rng, lerp, clamp, sstep, SURF, WALK, shoreZ, seaward, height, surfJS, swashJS, Field } from './world.js';
 
@@ -154,13 +155,48 @@ export function makeWater(scene) {
       { WAVES: '' },
     ),
   );
+  // cut into blocks, so that what is behind you, or behind the dunes, costs nothing
+  const sheets = new Map(
+    [beach, open].map((g) => {
+      m.geometry = g;
+      const p = g.attributes.position.array,
+        ns = p.length / 3 / 151 - 1,
+        L = blocks(g.index.array, 150, ns, 10, 6).map((l) => {
+          let [a, b, c, d] = [1e9, -1e9, 1e9, -1e9];
+          for (const i of l) {
+            a = Math.min(a, p[i * 3]);
+            b = Math.max(b, p[i * 3]);
+            c = Math.min(c, p[i * 3 + 2]);
+            d = Math.max(d, p[i * 3 + 2]);
+          }
+          return { idx: [l], c: new THREE.Vector3(), r: 0, box: [a, b, c, d] };
+        });
+      pieces(m, L);
+      return [g, [L, m.onBeforeRender]];
+    }),
+  );
+  m.geometry = beach;
+  const last = new THREE.Vector3(1e9, 0, 0);
   m.userData.step = (h) => {
+    if (last.distanceToSquared(h) > 0.25) {
+      last.copy(h);
+      m.userData.hid = seaHidden(h);
+    }
     const s = seaward(h.x, h.z),
       out = s > (m.geometry === open ? 21 : 24);
     m.geometry = out ? open : beach;
     from.value = out ? Math.round(s / ROW) * ROW : 0;
+    const [L, go] = sheets.get(m.geometry);
+    m.onBeforeRender = go;
+    for (const o of L) {
+      const [a, b, c, d] = o.box,
+        s0 = Math.max(c + from.value, -7),
+        s1 = Math.max(d + from.value, -7),
+        x = h.x + (a + b) / 2;
+      o.c.set(x, 0, -13 - (s0 + s1) / 2);
+      o.r = Math.hypot((b - a) / 2, (s1 - s0) / 2 + 3.7) + 2.5; // the shore swings by 3.7 m, waves and snapping take the rest
+    }
   };
-  m.frustumCulled = false;
   m.renderOrder = 10;
   scene.add(m);
   return m;
