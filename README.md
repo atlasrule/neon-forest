@@ -5,6 +5,10 @@ A night forest beside a glowing sea, for Meta Quest 3, computers and phones. It 
 
 Everything in it is made by code: no downloaded textures, models or sounds. The grown trees and the traced moonlight are kept in `bake/`, so that it opens quickly; the rest is made while it loads.
 
+## Made by
+- [atlasrule](https://github.com/atlasrule): the forest and its world
+- [AhmetTumis](https://github.com/AhmetTumis): real mode with its lighting and Mods menu, the performance card and the benchmark
+
 ## Run
 You need [Node.js](https://nodejs.org). There is nothing else to install and no build step.
 
