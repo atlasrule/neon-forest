@@ -50,7 +50,7 @@ def mesh(name, p, idx, mats, mi=None):
 from mathutils import Matrix
 Y = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1))); YI = Y.inverted()
 def put(m, e): o = bpy.data.objects.new(m.name, m); sc.collection.objects.link(o); o.matrix_world = Y @ Matrix([[float(e[c * 4 + r]) for c in range(4)] for r in range(4)]) @ YI; return o
-count = 0
+count = 0; STONE = []
 for q in W['obj']:
     p = arr(q['pos']).reshape(-1, 3); idx = arr(q['idx'], np.uint32); part = arr(q['part']); tri = part[idx.reshape(-1, 3)].mean(1); M = arr(q['mat']).reshape(-1, 16); ch = arr(q['ch']).astype(int); k = q['kind']
     if layer == 'direct' and k == 'mush': M = M[np.linalg.norm(M[:, 4:7], axis=1) > .45]; ch = np.full(len(M), -1)   # what stands lower than a hand would only blot itself out
@@ -58,7 +58,9 @@ for q in W['obj']:
         me = mesh(k, p, idx, [BARK, LEAF], (tri > .5).astype(int))
         if q['uv']: a = arr(q['uv']).reshape(-1, 2); t = int(q['tile']); u = np.stack([(t % 2 + np.clip(a[:, 0], .004, .996)) * .5, (t // 2 + np.clip(a[:, 1] - 1, .004, .996)) / 3], 1).astype(np.float32); l = me.uv_layers.new(name='uv'); vi = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', vi); l.data.foreach_set('uv', u[vi].ravel())
         [put(me, e) for e in M]
-    elif k == 'rock': me = mesh(k, p, idx, [ROCK]); [put(me, e) for e in M]
+    elif k == 'rock':
+        me = mesh(k, p, idx, [ROCK]); [put(me, e) for e in M]
+        for e in M: E4 = e.reshape(4, 4); w = p @ E4[:3, :3] + E4[3, :3]; STONE.append((np.stack([w[:, 0], -w[:, 2], w[:, 1]], 1), idx.reshape(-1, 3)))
     elif k == 'mush':   # the gills shine most, the cap a little, the stem not at all
         by = {}
         for e, c in zip(M, ch):
@@ -69,7 +71,7 @@ if NEON:
     for (x, y, z, c), r, k in [(a, .24, 1.6) for a in W['pods']] + [(a, .055, 2.5) for a in W['magic']]:
         if lo <= int(c) < lo + 3: bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=r, location=(x, -z, y)); bpy.context.object.data.materials.append(lamp(int(c), k))
 # the ground, and invisible copies of it that only catch light
-n = W['hn']; h = arr(W['h']).reshape(n, n); st = 3; H = h[st // 2::st, st // 2::st]; k = H.shape[0]; g = ((np.arange(k) * st + st // 2 + .5) / n - .5) * MAP; X, Z = np.meshgrid(g, g)
+n = W['hn']; h = arr(W['h']).reshape(n, n); st = 3; H = h[st // 2::st, st // 2::st]; k = k_ = H.shape[0]; g = ((np.arange(k) * st + st // 2 + .5) / n - .5) * MAP; X, Z = np.meshgrid(g, g)
 a = (np.arange(k - 1)[:, None] * k + np.arange(k - 1)[None, :]).ravel(); quads = np.stack([a, a + k, a + 1, a + 1, a + k, a + k + 1], 1)
 G = arr(W['grass']).reshape(n, n); GS = np.maximum(G[st // 2::st, st // 2::st], 0);   # below 0 it means stones, and there is no grass
 WS = arr(W['wet']).reshape(n, n)[st // 2::st, st // 2::st]
@@ -94,7 +96,22 @@ for j in range(cells):
 print(laid, 'square metres of grass', flush=True)
 img = bpy.data.images.new('bake', SIZE, SIZE, float_buffer=True, alpha=False); img.colorspace_settings.name = 'Non-Color'
 RM = material('catch', solid(.8)); t = RM.node_tree.nodes.new('ShaderNodeTexImage'); t.image = img; RM.node_tree.nodes.active = t
+# Where a rock lies on the land, the light has to be caught on top of it: inside the stone it is black. A ray sent up from within leaves through a face that
+# looks up; under the roof of a cave it meets one that looks down, and there it stays as dark as it is
+from mathutils.bvhtree import BVHTree
+from mathutils import Vector as V3
+_o = np.cumsum([0] + [len(v) for v, _ in STONE]); TREE = BVHTree.FromPolygons(np.concatenate([v for v, _ in STONE]).tolist(), np.concatenate([f + o for (_, f), o in zip(STONE, _o)]).tolist())
+UP = V3((0, 0, 1))
+def out_of(x, z, y):   # the height at which the point is out in the open
+    y0 = y
+    for _ in range(8):
+        q, nn, _i, _d = TREE.ray_cast(V3((x, -z, y)), UP)
+        if q is None or nn.z <= 0: break
+        y = q.z + .004
+    return y + .07 if y > y0 else y
 def catcher(up):
+    global CATCH
+    base = np.maximum(H, -3) + up; CATCH = np.array([out_of(x, z, y) for x, z, y in zip(X.ravel().tolist(), Z.ravel().tolist(), base.ravel().tolist())], np.float32).reshape(base.shape); up = CATCH - np.maximum(H, -3); LIFT[:] = CATCH - base > .001
     m = land('catch', up, RM); uv = m.uv_layers.new(name='uv'); vi = np.empty(len(m.loops), np.int32); m.loops.foreach_get('vertex_index', vi); u = np.stack([X.ravel() / MAP + .5, Z.ravel() / MAP + .5], 1).astype(np.float32); uv.data.foreach_set('uv', u[vi].ravel())
     o = link(m); [setattr(o, 'visible_' + a, False) for a in ('diffuse', 'glossy', 'transmission', 'shadow', 'volume_scatter')]; m.polygons.foreach_set('use_smooth', np.ones(len(m.polygons), bool)); return o
 sc.world = bpy.data.worlds.new('w'); sc.world.use_nodes = True; bg = sc.world.node_tree.nodes.get('Background') or sc.world.node_tree.nodes.new('ShaderNodeBackground')
@@ -104,14 +121,28 @@ if layer in ('moon', 'direct'):
     from mathutils import Vector
     d = W['moon']; L = bpy.data.lights.new('moon', 'SUN'); L.energy = math.pi; L.angle = .024; o = bpy.data.objects.new(L.name, L); sc.collection.objects.link(o); o.rotation_euler = Vector((d[0], -d[2], d[1])).to_track_quat('Z', 'Y').to_euler()
 print(f'{layer}: {count} things, ready after {time.time() - t0:.1f} s', flush=True)
-def bake(up):
+LIFT = np.zeros(H.shape, bool)
+def heal(a):   # dots of the picture that still lie in the stone, where it is rougher than the net the light is caught with, take the light of those around them
+    f = MAP / SIZE; near = LIFT.copy()
+    for _ in range(2): near[1:] |= near[:-1]; near[:-1] |= near[1:]; near[:, 1:] |= near[:, :-1]; near[:, :-1] |= near[:, 1:]
+    c = (np.arange(SIZE) + .5) * f - MAP / 2; u = np.clip((c - g[0]) / (g[1] - g[0]), 0, k_ - 1.001); i0 = u.astype(int); fr = u - i0; R, C = np.nonzero(near[np.ix_(i0, i0)])
+    A = lambda dj, di: CATCH[i0[R] + dj, i0[C] + di]; fj, fi = fr[R], fr[C]; y = np.where(fi + fj < 1, A(0, 0) + (A(0, 1) - A(0, 0)) * fi + (A(1, 0) - A(0, 0)) * fj, A(1, 1) + (A(1, 0) - A(1, 1)) * (1 - fi) + (A(0, 1) - A(1, 1)) * (1 - fj))
+    bad = np.zeros((SIZE, SIZE), bool); bad[R, C] = [out_of(x, z, q) > q for x, z, q in zip(c[C].tolist(), c[R].tolist(), y.tolist())]; full = ~bad; a = a.copy(); a[bad] = 0; total = bad.sum()
+    for _ in range(24):
+        if full.all(): break
+        s_, w_ = np.zeros_like(a), np.zeros((SIZE, SIZE), np.float32)
+        for dj in (-1, 0, 1):
+            for di in (-1, 0, 1): r_ = np.roll(full, (dj, di), (0, 1)); s_ += np.roll(a, (dj, di), (0, 1)) * r_[:, :, None]; w_ += r_
+        new = ~full & (w_ > 0); a[new] = s_[new] / w_[new][:, None]; full |= new
+    print(f'  {LIFT.sum()} points lifted on to the rock, {total} dots healed', flush=True); return a
+def bake(up, open_=False):
     o = catcher(up); bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o; t1 = time.time()
-    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'INDIRECT'} if layer == 'moon' else {'DIRECT'} if layer == 'direct' else {'DIRECT', 'INDIRECT'}, margin=2, use_clear=True); a = np.empty(SIZE * SIZE * 4, np.float32); img.pixels.foreach_get(a); bpy.data.objects.remove(o); a = a.reshape(SIZE, SIZE, 4)[:, :, :3].copy(); print(f'  height {np.mean(up):.2f}: {time.time() - t1:.1f} s, mean {a.mean((0, 1))}, max {a.max((0, 1))}', flush=True); return a
+    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'INDIRECT'} if layer == 'moon' else {'DIRECT'} if layer == 'direct' else {'DIRECT', 'INDIRECT'}, margin=2, use_clear=True); a = np.empty(SIZE * SIZE * 4, np.float32); img.pixels.foreach_get(a); bpy.data.objects.remove(o); a = a.reshape(SIZE, SIZE, 4)[:, :, :3].copy(); a = a if open_ else heal(a); print(f'  height {np.mean(up):.2f}: {time.time() - t1:.1f} s, mean {a.mean((0, 1))}, max {a.max((0, 1))}', flush=True); return a
 if layer == 'sky': A = np.stack([bake(u).mean(2) for u in (.05, 2.2, 5.)], 2)
 elif layer == 'sky10': A = np.repeat(bake(10.).mean(2)[:, :, None], 3, 2)
 elif layer == 'direct':   # divided by the same light with nothing in its way, so that only the shadows remain
     A = np.stack([bake(u).mean(2) for u in (.05 + GS * .20, 1.5, 5., 8.5)], 2)
     for o in sc.objects: o.hide_render = o.type == 'MESH'
-    A /= np.maximum(bake(.05).mean(2)[:, :, None], .05)
+    A /= np.maximum(bake(.05, True).mean(2)[:, :, None], .05)
 else: A = bake(.05 + GS * .24)      # in a meadow light lands on the blades, not on the earth under them
 np.save(f'{out}/{layer}.npy', A); print(f'{layer} done in {time.time() - t0:.1f} s', flush=True)
