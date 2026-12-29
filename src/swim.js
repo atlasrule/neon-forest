@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mat, U } from './glsl.js';
 import { NIGHT } from './lean.js';
 import { rng, clamp, lerp, sstep, WALK, height, seaward, shoreZ, noise2, Field } from './world.js';
+import { foot } from './geology.js';
 import { seaHeight } from './sea.js';
 import { PX } from './fx.js';
 
@@ -37,7 +38,7 @@ export class Swim {
   }
   // eye: how high your eyes really are above the floor of your room. Gives back how high that floor should be in the world.
   step(dt, t, hd, eye) {
-    const g = height(hd.x, hd.z),
+    const g = foot(hd.x, hd.z),
       s = seaward(hd.x, hd.z),
       top = (this.top = s > 0 ? seaHeight(hd.x, hd.z, t) : -99);
     this.eye = this.eye === null ? eye : lerp(this.eye, eye, 1 - Math.exp(-dt * (this.afloat ? 0.7 : 6))); // your own small movements stay your own

@@ -203,7 +203,8 @@ export const LAND = carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, 2026
 CIRCLE.x = LAND.circle.x;
 CIRCLE.z = LAND.circle.z;
 export const height = (x, z) => raw(x, z) + (seaward(x, z) > 1.5 ? 0 : LAND.D(x, z)),
-  onPath = LAND.onPath,
+  rimAt = (x, z) => raw(x, z) + LAND.top(x, z), // the land as if no canyon had been cut
+  onPath = (x, z) => Math.min(LAND.onPath(x, z), LAND.stone(x, z)), // and bare rock counts as a path: nothing grows on either
   bank = LAND.bank; // bank: metres from the stream's edge, below 0 in the water
 
 export function bakeHeight() {
@@ -898,7 +899,12 @@ export function makeGround(myc, COSMOS) {
     for (let i = 0; i <= n; i++) {
       const x = w(i),
         z = w(j) + 4;
-      pos.push(x, height(x, z), z);
+      let y = height(x, z);
+      // squares this wide would stick out of the canyon's wall: near it they stay down at its foot, the rock itself hides that
+      const g = LAND.wall(x, z);
+      if (g > 0 && g < 2.6)
+        for (let a = 0; a < 6.28; a += 0.785) y = Math.min(y, height(x + Math.cos(a) * 1.9, z + Math.sin(a) * 1.9));
+      pos.push(x, y, z);
     }
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {

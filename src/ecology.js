@@ -91,7 +91,7 @@ export function ecology(seed) {
   const W = (x, z) => at(wet, x, z),
     S = (x, z) => at(slope, x, z);
   // ---- quarters of the wood. None has an edge: each is only a leaning of the odds, from the lie of the land and slow drifts of soil ----
-  const rise = (x, z) => height(x, z) - 0.02 * clamp(-seaward(x, z) - 46, 0, 78); // how high a place stands above the land around it; that the whole coast climbs inland does not count
+  const rise = (x, z) => height(x, z) - LAND.lift(x, z) - 0.02 * clamp(-seaward(x, z) - 46, 0, 78); // how high a place stands above the land around it; that the whole coast climbs inland does not count
   const zone = (x, z) => {
     const u = -seaward(x, z),
       w = W(x, z),

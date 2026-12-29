@@ -25,7 +25,8 @@ export function makeWater(scene) {
       for (let k = 0; k <= K; k++) {
         const u = (k / K) * 2 - 1;
         add(p.x - fz * u * w, p.y, p.z + fx * u * w, [u, p.s, p.fall, 0], [fx, fz, w, p.d]);
-        if (k && i) {
+        // at the falls the ribbon ends, and another begins below: what is in between is no longer a stream (geology.js)
+        if (k && i && p.y - S[i - 1].y < 1) {
           const q = pos.length / 3 - 1;
           idx.push(q, q - 1, q - K - 1, q - 1, q - K - 2, q - K - 1);
         }

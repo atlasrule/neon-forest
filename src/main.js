@@ -39,6 +39,7 @@ import { makeFar } from './far.js';
 import { girth, treeGeos, treeMaterials, photograph, fallen, shapeOf, pack } from './trees.js';
 import { makeWater } from './water.js';
 import { caveGeo, caveSite } from './cave.js';
+import { makeRock, makeFalls, foot as ground0, onColumns } from './geology.js';
 import { weave, neighbours } from './net.js';
 import {
   mushroomGeo,
@@ -175,6 +176,7 @@ let eco,
   rocks = [],
   solids = [],
   walls = [],
+  falls = [],
   fields = [],
   sky,
   sea,
@@ -809,6 +811,24 @@ async function grow() {
     }
   }
 
+  say('Splitting the rock');
+  await tick();
+  const rock_ = await makeRock(scene, U.uMoon.value, tick);
+  fields.push(...rock_.fields);
+  {
+    for (const l of rock_.ledges)
+      fern.add({
+        pos: V(l.x, l.y - 0.02, l.z),
+        scale: l.s,
+        rad: l.s,
+        cy: 0.3,
+        yaw: r() * 6.28,
+        tx: l.nz * 0.55,
+        tz: -l.nx * 0.55,
+        a: [hueAt(l.x, l.z) + 0.1, r(), 0, 0],
+      });
+  }
+
   say('Laying star-pods');
   await tick();
   const sf = new Field(scene, podMaterial(), [podGeo(true), podGeo(false)], 8, [16], 80),
@@ -1052,17 +1072,19 @@ async function grow() {
       ...trees.map((t) => [t.pos.x, t.pos.z, t.tr, 0.62]),
       ...rocks.map((o) => [o.pos.x, o.pos.z, o.scale * 0.8, 0.55]),
       ...mush.filter((m) => m.scale > 0.3 && m.top).map((m) => [m.pos.x, m.pos.z, m.scale * 0.22, 0.45]),
+      ...rock_.walls.map((o) => [o.pos.x, o.pos.z, 0.5, 0.3]),
       ...wood
         .filter((w) => w.log)
         .flatMap((w) => [-0.8, -0.3, 0.3, 0.8].map((e) => [w.x + w.dx * e, w.z + w.dz * e, 0.28 * w.sc, 0.45])),
     ]);
   glows = new Glow(renderer, groups, baked);
-  walls = [...stones, ...rocks.filter((o) => o.tr > 0.45), ...cave.walls];
+  walls = [...stones, ...rocks.filter((o) => o.tr > 0.45), ...cave.walls, ...rock_.walls];
   solids = [
     ...trees.filter((t) => !t.always && !t.hollow),
     ...stones,
     ...rocks.filter((o) => o.tr > 0.45),
     ...cave.walls,
+    ...rock_.walls,
   ];
   // a trunk stops you at its bark: one circle at the height of your chest and one at your eyes, each as wide as the wood is there and where its bend and lean have taken it by then. Saplings thinner than a wrist give way
   for (const t of trees)
@@ -1100,6 +1122,7 @@ async function grow() {
   scene.add(litter);
   floor = makeFloor(scene);
   makeWater(scene);
+  falls = makeFalls(scene);
   {
     const f = new Field(scene, soften(rootMaterial()), [rootGeo(0), rootGeo(1)], [7, 26], [6], 20);
     for (const t of trees)
@@ -1579,7 +1602,7 @@ function pick(o, d) {
         y = o.y + d.y * s,
         z = o.z + d.z * s,
         sw = seaward(x, z) > 0,
-        g = sw ? U.uTide.value : height(x, z);
+        g = sw ? Math.max(U.uTide.value, onColumns(x, z) ? ground0(x, z) : -9) : ground0(x, z);
       if (y < g) {
         take(s, sw ? 'water' : 'ground');
         break;
@@ -2460,7 +2483,7 @@ function locomote(dt) {
       }
     }
     const yaw_ = Math.atan2(dx, dz);
-    if (bank(hd.x, hd.z) > 0.05 || seaward(hd.x, hd.z) > -1.5)
+    if ((bank(hd.x, hd.z) > 0.05 || seaward(hd.x, hd.z) > -1.5) && !onColumns(hd.x, hd.z))
       for (const q of hop ? [1, -1] : [foot % 2 ? 1 : -1])
         prints.add(hd.x - dz * q * 0.095, hd.z + dx * q * 0.095, yaw_ + q * -0.1, q, hueAt(hd.x, hd.z) + 0.1, T);
     foot++;
@@ -2503,6 +2526,13 @@ function slide(x0, z0, x, z) {
     wz = z - z0,
     w = Math.hypot(wx, wz);
   if (w < 1e-6) return [x0, z0];
+  // a column as high as your knee is a step, a higher one a wall
+  if (Math.abs(ground0(x, z) - ground0(x0, z0)) > 0.62) {
+    const ok = (a, b) => Math.abs(ground0(a, b) - ground0(x0, z0)) <= 0.62;
+    if (ok(x, z0)) z = z0;
+    else if (ok(x0, z)) x = x0;
+    else return [x0, z0];
+  }
   let hit = !walls.some((t) => Math.hypot(x0 - t.pos.x, z0 - t.pos.z) < t.tr + 0.19); // already inside stone: nothing holds you until you are out
 
   for (let k = 0; k < 5 && hit; k++) {
@@ -2699,6 +2729,7 @@ function frame(now) {
     g.w += (to - g.w) * (1 - Math.exp(-dt * (to > g.w ? 0.5 : 0.9)));
     if (g.w < 0.002) g.w = 0;
   }
+  for (const f of falls) f.step(hd);
   if (fr % 20 === 0) {
     let b = 1e9;
     for (const p of LAND.stream) {
@@ -2786,6 +2817,7 @@ function frame(now) {
     still,
     dream,
     brook,
+    falls,
     trip: trip.level,
     leaving: trip.leaving,
     heart: (d) => Math.pow(0.5 + 0.5 * Math.cos(6.28318 * (trip.beat - d * 0.02)), 3),
@@ -3025,6 +3057,7 @@ window.__w = {
     return post;
   },
   U,
+  slide, // one step on foot, for tests
   swim,
   gather,
   get below() {
@@ -3175,7 +3208,7 @@ window.__w = {
     camera.rotation.set(p, y, 0, 'YXZ');
   },
   go(x, z) {
-    rig.position.set(x, height(x, z), z);
+    rig.position.set(x, ground0(x, z), z);
   },
   act,
   pick,

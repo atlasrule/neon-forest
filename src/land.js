@@ -232,9 +232,89 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
   const streams = mouths.map(trace).filter(Boolean),
     stream = streams.flat();
 
+  // ---- a stream with enough water behind it runs over a block of hard rock that stands higher than the land before it. Where it drops
+  // off the edge it has cut its way back, metre by metre: a canyon, and at its head a waterfall. The more water, the higher the block it could cut ----
+  const r2 = rng(seed + 1), // its own dice, so that the rock does not reshuffle the wood
+    lifted = new Float32Array(n),
+    canyons = [];
+  for (const S of streams) {
+    let b = -1e9,
+      I = 0;
+    // where: not too far up, where the stream runs fairly straight and the land beside it is high already
+    for (let i = Math.round(92 / 0.6); i < Math.min(S.length - 65, Math.round(150 / 0.6)); i++) {
+      const p = S[i],
+        q = S[i - 50],
+        m = S[i - 25];
+      let high = 0;
+      for (let a = 0; a < 6.28; a += 0.785) high += at(h, m.x + Math.cos(a) * 9, m.z + Math.sin(a) * 9) / 8;
+      const v =
+        Math.hypot(p.x - q.x, p.z - q.z) * 0.1 +
+        (high - m.y) * 0.5 -
+        Math.abs(i * 0.6 - 104) * 0.03 -
+        (inl(q.x, q.z) < 30 ? 9 : 0);
+      if (v > b) {
+        b = v;
+        I = i;
+      }
+    }
+    if (!I) continue; // too short: there is nothing above it that could fall
+    const UP = clamp(3.4 + 0.082 * Math.sqrt(S[I].a), 4.5, 8.5),
+      spine = S.filter((p, i) => i > I - 50 && i % 5 === 0),
+      other = streams.filter((o) => o !== S).flatMap((o) => o.filter((p, i) => i % 5 === 0)),
+      mouth = spine[0],
+      far = (L, x, z) => {
+        let d = 1e9;
+        for (const p of L) d = Math.min(d, (p.x - x) ** 2 + (p.z - z) ** 2);
+        return Math.sqrt(d);
+      };
+    for (let k = 0; k < n; k++) {
+      const x = px(k % G),
+        z = px((k / G) | 0),
+        d = far(spine, x, z) + noise2(x * 0.05 + 33, z * 0.05) * 7,
+        // towards the sea the block ends in a short steep brow, on every other side it sinks slowly into the land
+        front = 1 - sstep(-4, 26, z - mouth.z),
+        R = lerp(66, 26, front);
+      if (d > R) continue;
+      const v = UP * (1 - sstep(lerp(17, 9, front), R, d)) * sstep(7, 32, far(other, x, z));
+      lifted[k] += v;
+      h[k] += v;
+    }
+    for (let i = I; i < S.length; i++) S[i].y += UP;
+    // how wide it is along the way: a narrow slot in the middle, a round basin where the water lands
+    const end = I - 7,
+      pts = [],
+      o = r2() * 50;
+    for (let i = I - 92; i <= end; i++) {
+      const t = (end - i) * 0.6,
+        slot = noise2(i * 0.045 + o, 12.5) * 0.9 + noise2(i * 0.13, o) * 0.45,
+        w = 2.75 + slot + 1.9 * (1 - sstep(0, 5.5, t)) + 2.4 * sstep(26, 48, t),
+        b = 1 - sstep(0.5, 6, t);
+      pts.push([S[i].x, S[i].z, w]);
+      S[i].w = Math.min(lerp(S[i].w, 3.3, b), w - 0.9);
+      S[i].d = lerp(S[i].d, 0.62, b);
+      S[i].fall = Math.max(S[i].fall, 0.09 * b);
+    }
+    for (let i = end + 1; i < I; i++) {
+      S[i].w = lerp(3.1, 0.9, (i - end) / 7);
+      S[i].d = 0.5;
+      S[i].fall = 0.1;
+    }
+    // level water in the basin, and above the edge it quickens
+    for (let i = end - 8; i < I; i++) S[i].y = S[end - 8].y + (i - end + 8) * 5e-4;
+    for (let i = I; i < I + 5; i++) S[i].fall = 0.07;
+    const a = S[I],
+      c = S[I - 4],
+      l = Math.hypot(c.x - a.x, c.z - a.z),
+      lip = { x: a.x, z: a.z, y: a.y, w: a.w, dx: (c.x - a.x) / l, dz: (c.z - a.z) / l },
+      pool = { x: S[end].x, z: S[end].z, y: S[end].y, r: pts[pts.length - 1][2] };
+    canyons.push({ S, i: I, up: UP, pts, lip, pool });
+  }
+
   // ---- what is carved is kept as a difference to the plain land, on half-metre squares ----
   const M = 960,
     D = new Float32Array(M * M),
+    GD = new Float32Array(M * M).fill(60), // metres from the nearest canyon's wall, below 0 inside
+    ST = new Float32Array(M * M).fill(99), // metres from bare rock, 0 on it
     SD = new Float32Array(M * M).fill(30),
     SY = new Float32Array(M * M),
     qx = (i) => (i + 0.5) * 0.5 - H;
@@ -263,6 +343,23 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
           d = Math.hypot(X - x, Z - z);
         if (d < R) f(j * M + i, d, X, Z);
       }
+  };
+
+  // ---- the canyons' outlines ----
+  for (const [x, z, w] of canyons.flatMap((c) => c.pts))
+    each(x, z, w + 9, (k, d) => {
+      const k2 = 0.7,
+        e = d - w,
+        h2 = Math.max(k2 - Math.abs(GD[k] - e), 0) / k2;
+      GD[k] = Math.min(GD[k], e) - h2 * h2 * k2 * 0.05;
+    });
+  const wall = (x, z) => {
+    const i = clamp((x + H) * 2 - 0.5, 0, M - 1.001),
+      j = clamp((z + H) * 2 - 0.5, 0, M - 1.001),
+      a = i | 0,
+      b = j | 0,
+      k = b * M + a;
+    return lerp(lerp(GD[k], GD[k + 1], i - a), lerp(GD[k + M], GD[k + M + 1], i - a), j - b);
   };
 
   // ---- hard rock comes to the surface in places along the shore; the hardest of them makes a headland, and the sea has hollowed it ----
@@ -298,6 +395,51 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
         Math.max(sstep(3.9, 5.8, back), 0.8 * sstep(2.1, 3.6, side) * sstep(-0.8, 1.8, back));
     });
   }
+
+  // ---- and where lava once cooled slowly it has split into columns. The first such place is near enough to be seen from where you arrive ----
+  const lava = [];
+  for (let q = 0; q < 4; q++) {
+    let b = 0.42,
+      X = null;
+    for (let x = -186; x <= 186; x += 0.5) {
+      const X0 = Math.abs(x),
+        v =
+          (hard(x) + 0.15 * r2()) *
+          (q ? sstep(62, 74, X0) : sstep(13, 19, X0) * (1 - sstep(30, 50, X0))) *
+          sstep(20, 28, Math.abs(x - cave.x)) *
+          sstep(11, 15, off(x)) *
+          (lava.every((o) => Math.abs(o.x - x) > 48) ? 1 : 0);
+      if (v > b) {
+        b = v;
+        X = x;
+      }
+    }
+    if (X === null) continue;
+    const a = q ? 6 + 5 * r2() : 8.6;
+    lava.push({
+      x: X,
+      z: shoreZ(X) + 1.5 + (q ? (r2() - 0.5) * 3 : 0),
+      yaw: Math.atan2(-(shoreZ(X + 1) - shoreZ(X - 1)) / 2, 1) + (q ? (r2() - 0.5) * 0.7 : 0),
+      a,
+      b: q ? 6.5 + 3.5 * r2() : 9.2,
+      h: q ? 2.6 + 3.2 * r2() : 4.3,
+      step: 0.46 + 0.2 * r2(), // slow cooling makes thick columns
+      seed: (r2() * 1e6) | 0,
+    });
+  }
+  // nothing grows on rock and nothing is strewn there
+  const bare = (x, z, R) =>
+    each(x, z, R + 8, (k, d) => {
+      ST[k] = Math.min(ST[k], Math.max(0, d - R));
+    });
+  for (let k = 0; k < M * M; k++) if (GD[k] < 12) ST[k] = GD[k] < -0.3 ? -0.3 - GD[k] : Math.max(0, GD[k] - 2.4);
+  for (const o of lava)
+    each(o.x, o.z, Math.max(o.a, o.b) + 8, (k, d, X, Z) => {
+      const c = Math.cos(o.yaw),
+        s = Math.sin(o.yaw),
+        q = Math.hypot(((X - o.x) * c - (Z - o.z) * s) / o.a, ((X - o.x) * s + (Z - o.z) * c) / o.b);
+      ST[k] = Math.min(ST[k], Math.max(0, q - 1.04) * Math.min(o.a, o.b));
+    });
 
   // ---- the clearing: level, dry enough to sit, a short walk inland ----
   const circle = { x: 0, z: 0 };
@@ -345,7 +487,8 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
         inl(x, z) < 26 ||
         Math.hypot(x - circle.x, z - circle.z) < 55 ||
         rests.some((p) => Math.hypot(p.x - x, p.z - z) < 58) ||
-        stream.some((p) => Math.hypot(p.x - x, p.z - z) < 8.5)
+        stream.some((p) => Math.hypot(p.x - x, p.z - z) < 8.5) ||
+        wall(x, z) < 9
       )
         continue;
       let lo = 1e9,
@@ -371,24 +514,24 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
   }
 
   // ---- the streams' beds and banks ----
-  for (const S of streams) {
-    const hi = S.length - 1,
-      B = new Int32Array(M * M).fill(-1),
+  const SOIL = 2.2; // the earth begins this far behind the wall, so that no hollow in the rock ever reaches it
+  const TOP = new Float32Array(D); // the land as it was before the canyon: what its rim still looks like
+  const beds = (S, lo, hi, out, mine) => {
+    const B = new Int32Array(M * M).fill(-1),
       Q = new Float32Array(M * M).fill(30);
-    S.forEach((p, i) =>
-      each(p.x, p.z, p.w + 4, (k, d) => {
+    for (let i = lo; i <= hi; i++)
+      each(S[i].x, S[i].z, S[i].w + 4, (k, d) => {
         if (d < Q[k] || B[k] < 0) {
           Q[k] = d;
           B[k] = i;
         }
-      }),
-    );
+      });
     for (let k = 0; k < M * M; k++) {
       if (B[k] < 0) continue;
       const i = B[k],
         X = qx(k % M),
         Z = qx((k / M) | 0),
-        a = S[Math.max(0, i - 1)],
+        a = S[Math.max(lo, i - 1)],
         b = S[Math.min(hi, i + 1)],
         l2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2 || 1,
         t = clamp(((X - a.x) * (b.x - a.x) + (Z - a.z) * (b.z - a.z)) / l2, 0, 1),
@@ -396,23 +539,117 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
         w = lerp(a.w, b.w, t),
         y = lerp(a.y, b.y, t),
         dp = lerp(a.d, b.d, t);
-      if (d - w < SD[k]) {
+      if (d - w < SD[k] && mine(k)) {
         SD[k] = d - w;
         SY[k] = y;
       }
       const U = inl(X, Z);
       if (U < 1) continue;
-      const land = raw(X, Z) + D[k],
+      const land = raw(X, Z) + out[k],
         q = d / w,
         bed = q < 1 ? y - dp * (1 - q * q) : y + (d - w) * 0.35;
       let v = lerp(bed, land, sstep(w * 0.9, w + 2.4, d));
       if (d > w && d < w + 3) v = Math.max(v, y + 0.1 * sstep(w, w + 0.7, d));
-      D[k] = v - raw(X, Z);
+      out[k] = v - raw(X, Z);
+    }
+  };
+  const inside = (k) => GD[k] < SOIL;
+  for (const S of streams) if (!canyons.some((c) => c.S === S)) beds(S, 0, S.length - 1, D, () => true);
+  // above the falls a stream has its bed on the block; below them in the canyon, whose floor is what the water has left lying
+  TOP.set(D);
+  for (const { S, i: I } of canyons) beds(S, I, S.length - 1, TOP, (k) => !inside(k));
+  D.set(TOP);
+  for (let k = 0; k < M * M; k++)
+    if (inside(k)) {
+      const X = qx(k % M),
+        Z = qx((k / M) | 0);
+      let y = 0,
+        d = 1e9;
+      for (const { S, i: I } of canyons)
+        for (let i = I - 92; i < I; i += 2) {
+          const e = (S[i].x - X) ** 2 + (S[i].z - Z) ** 2;
+          if (e < d) {
+            d = e;
+            y = S[i].y;
+          }
+        }
+      D[k] = Math.min(TOP[k] + raw(X, Z), y + 0.32 + noise2(X * 0.6, Z * 0.6 + 8) * 0.22) - raw(X, Z);
+    }
+  {
+    const keep = new Float32Array(D);
+    for (const { S, i: I } of canyons) beds(S, 0, I - 1, D, (k) => inside(k) || GD[k] > 20);
+    for (let k = 0; k < M * M; k++) if (GD[k] >= SOIL && GD[k] < 12) D[k] = keep[k];
+  }
+
+  // ---- what is left when the softer rock around it has gone. In the sea the waves cut in at the waterline: stacks, and arches where they came
+  // through. On a rise the wind leaves towers under a harder cap. In damp hollows the rain dissolves rock along its joints, and blades remain ----
+  const towers = [];
+  {
+    const free = (x, z, R) =>
+      !towers.some((o) => Math.hypot(o.x - x, o.z - z) < (o.sea ? 24 : 44)) &&
+      !lava.some((o) => Math.hypot(o.x - x, o.z - z) < Math.max(o.a, o.b) + R + 5);
+    for (let i = 0, k = 0; i < 6000 && k < 8; i++) {
+      const near = i < 700,
+        x = (r2() - 0.5) * (near ? 120 : 360),
+        out = (near ? 15 : 13) + r2() * (near ? 14 : 42),
+        z = shoreZ(x) - out,
+        big = r2(),
+        R = 2 + 3 * big;
+      if (r2() > hard(x) * 1.2 || Math.abs(x) < 9 || !free(x, z, R) || off(x) < 12) continue;
+      if (Math.hypot(x, z - 4) > 185) continue;
+      towers.push({
+        x,
+        z,
+        R,
+        sea: true,
+        h: 3 + 6.5 * big * (0.6 + 0.4 * r2()),
+        arch: big > 0.35 && r2() < 0.75,
+        seed: r2(),
+      });
+      k++;
+    }
+    for (let q = 0; q < 9; q++) {
+      let b = 0.05,
+        t = null;
+      for (let i = 0; i < 900; i++) {
+        const a = r2() * 6.28318,
+          d = q ? 40 + r2() * 145 : 26 + r2() * 26,
+          x = Math.cos(a) * d,
+          z = 6 + Math.sin(a) * d,
+          R = 2.6 + 2.6 * r2();
+        if (
+          inl(x, z) < 20 ||
+          Math.hypot(x - circle.x, z - circle.z) < 15 + R ||
+          rests.some((p) => Math.hypot(p.x - x, p.z - z) < 9 + R) ||
+          stream.some((p) => Math.hypot(p.x - x, p.z - z) < 4 + R) ||
+          wall(x, z) < R + 5 ||
+          !free(x, z, R)
+        )
+          continue;
+        let m = 0;
+        for (let k = 0; k < 8; k++) m += now(x + Math.cos(k * 0.785) * 9, z + Math.sin(k * 0.785) * 9) / 8;
+        const up = now(x, z) - m,
+          v = Math.abs(up) * 0.7 + 0.3 * r2();
+        if (v > b) {
+          b = v;
+          t = { x, z, R, sea: false, up, h: 3.4 + 4.6 * r2() + clamp(up, 0, 1), seed: r2() };
+        }
+      }
+      if (t) towers.push({ ...t, cap: t.up > 0 });
+    }
+    for (const o of towers) {
+      o.y = now(o.x, o.z);
+      if (o.sea)
+        o.h -= o.y; // so far it was counted from the surface
+      else if (!o.cap) o.h *= 1.35;
+      bare(o.x, o.z, o.R + 0.4);
     }
   }
 
   // ---- the path: the easiest walk from the sea to the clearing ----
   const cost = new Float32Array(n);
+  const at2 = (A, x, z) => A[clamp(Math.floor((z + H) * 2), 0, M - 1) * M + clamp(Math.floor((x + H) * 2), 0, M - 1)];
+  const stone = (x, z) => ST[clamp(Math.floor((z + H) * 2), 0, M - 1) * M + clamp(Math.floor((x + H) * 2), 0, M - 1)];
   const sd = (x, z) => SD[clamp(Math.floor((z + H) * 2), 0, M - 1) * M + clamp(Math.floor((x + H) * 2), 0, M - 1)];
   const path = [],
     paths = [path];
@@ -428,7 +665,10 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
           s * s * 45 +
           (noise2(x * 0.13 + 5, z * 0.13) + 0.5) * 1.3 +
           (sd(x, z) < 0.5 ? 5 : 0) +
-          (inl(x, z) < 9 ? 6 : 0);
+          (inl(x, z) < 9 ? 6 : 0) +
+          (wall(x, z) > 12 && stone(x, z) < 1.2 ? 40 : 0);
+        if (wall(x, z) > -0.5 && wall(x, z) < 3 && at2(TOP, x, z) - at2(D, x, z) + (wall(x, z) > 1 ? 1 : 0) > 1.2)
+          cost[j * G + i] = 0; // no way up a cliff
       }
     // the cheapest way from any of these cells to the goal
     const route = (from, goal) => {
@@ -493,9 +733,17 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
       L[L.length - 1] = [circle.x, circle.z];
       path.push(...ease(L));
     }
+    // two go to every canyon: one up through it to the basin under the falls, one round and up to where the water goes over the edge
+    const views = canyons.flatMap(({ lip, pool }) => [
+      { x: pool.x + lip.dz * (pool.r - 1.5) + lip.dx * 1.5, z: pool.z - lip.dx * (pool.r - 1.5) + lip.dz * 1.5 },
+      // on whichever bank is further from the canyon's next bend
+      [4.8, -4.8]
+        .map((e) => ({ x: lip.x - lip.dx * 1.6 + lip.dz * e, z: lip.z - lip.dz * 1.6 - lip.dx * e }))
+        .sort((a, b) => wall(b.x, b.z) - wall(a.x, a.z))[0],
+    ]);
     // from there others branch off to the places to rest, each leaving the ways that are already there where it is easiest
     const trodden = new Set(path.filter((p) => Math.hypot(p[0], p[1]) > 9).map((p) => K(p[0], p[1])));
-    for (const s of [...rests].sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))) {
+    for (const s of [...views, ...rests].sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))) {
       const L = route(trodden, K(s.x, s.z));
       if (L.length < 6) continue;
       L[L.length - 1] = [s.x, s.z];
@@ -563,6 +811,13 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
     level: (x, z) => near(SY, x, z),
     onPath: (x, z) => near(PD, x, z),
     drain: (x, z) => at(acc, x, z),
+    lift: (x, z) => at(lifted, x, z),
+    top: (x, z) => bs(TOP, x, z),
+    wall,
+    stone,
+    canyons,
+    lava,
+    towers,
     hard,
     stream,
     streams,

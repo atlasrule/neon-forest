@@ -222,6 +222,23 @@ export class Sound {
       p.n.connect(this.out);
       this.brook = { p, g, hi, b, x: 0, z: 0, f: 0 };
     }
+    // the falls: a deep body you feel first, the tearing of the veil, and fizz where it lands. Always the same place; the canyon carries it far
+    {
+      const p = this.pan(true, 3.2, 1.25),
+        g = gain(0),
+        lo = filt('lowpass', 260, 0.4),
+        mid = filt('bandpass', 950, 0.35),
+        hp = filt('highpass', 1800, 0.4),
+        a = gain(0.95),
+        b = gain(0.42),
+        c = gain(0.3);
+      loopOf(roar, 0.8).connect(lo).connect(a).connect(g);
+      loop(0.9).connect(mid).connect(b).connect(g);
+      loopOf(fizz, 1.05).connect(hp).connect(c).connect(g);
+      g.connect(p.n);
+      p.n.connect(this.out);
+      this.falls = { p, g };
+    }
     // under water: a low hush, and the crackle of small things
     {
       const lo = filt('lowpass', 210, 0.5),
@@ -390,6 +407,17 @@ export class Sound {
       );
       w.hi.frequency.setTargetAtTime(1300 + 700 * w.f + 180 * Math.sin(t * 0.43), T, 0.4);
       w.b.gain.setTargetAtTime(0.2 + 0.5 * w.f, T, 0.5);
+    }
+    // the nearest of them
+    if (st.falls?.length) {
+      const far = (o) => Math.hypot(o.x - head.x, o.z - head.z),
+        q = st.falls.reduce((a, b) => (far(b) < far(a) ? b : a));
+      this.setPan(this.falls.p, q.x, q.y + 1, q.z);
+      this.falls.g.gain.setTargetAtTime(
+        far(q) > 75 ? 0 : (0.2 + 0.035 * q.big) * (1 + 0.06 * Math.sin(t * 0.9) + 0.05 * Math.sin(t * 2.3)),
+        T,
+        0.8,
+      );
     }
     for (const s of this.surf) {
       const x = clamp(head.x, -40, 40) + s.ox;
