@@ -5,8 +5,9 @@ import * as THREE from 'three';
 import { noise3 } from './sculpt.js';
 import { mat, soften } from './glsl.js';
 import { rockMaterial } from './flora.js';
-import { lie, rock, relief, buttress, weather, beds } from './strata.js';
-import { rng, clamp, lerp, sstep, noise2, height, rimAt, LAND, Field } from './world.js';
+import { emerge } from './pile.js';
+import { lie, rock, relief, buttress, weather, beds, beside, comb, master } from './strata.js';
+import { rng, clamp, lerp, sstep, noise2, height, rimAt, shoreZ, LAND, Field } from './world.js';
 
 const hash = (i) => {
     const s = Math.sin(i * 127.1 + 11.7) * 43758.5453;
@@ -17,6 +18,142 @@ const hash = (i) => {
     return Math.max(a, b) + h * h * k * 0.25;
   },
   smin = (a, b, k) => -smax(-a, -b, k);
+
+// All rock of one kind in a single mesh, drawn in a single call: every piece at every level of detail lies in the same buffers, and each frame says which
+// stretches of them are wanted. Behaves like a Field (world.js): what is out of sight costs nothing, and one level dissolves into the next
+class Quarry {
+  constructor(scene, material, w) {
+    this.items = [];
+    this.scene = scene;
+    this.material = material;
+    this.w = w;
+    this.sets = [];
+  }
+  add(p, near, mid, far) {
+    this.items.push({
+      kind: 'rock',
+      pos: new THREE.Vector3(p.x, 0, p.z),
+      scale: 1,
+      rad: p.rad,
+      cy: p.y ?? 3,
+      a: [0.5, this.w, 0, 0],
+      b: [0, 0, 0, 0],
+      geos: p.geos,
+      dist: [near, mid],
+      far,
+      lod: 9,
+      mix: 1,
+    });
+  }
+  build() {
+    let nv = 0,
+      ni = 0;
+    for (const it of this.items) for (const g of it.geos) ((nv += g.attributes.position.count), (ni += g.index.count));
+    const P = new Float32Array(nv * 3),
+      N = new Int8Array(nv * 4),
+      A = new Float32Array(nv * 4),
+      id = new Uint16Array(nv),
+      I = new Uint32Array(ni);
+    let v = 0,
+      e = 0;
+    this.items.forEach((it, k) => {
+      it.run = it.geos.map((g, q) => {
+        const { position, normal, aA } = g.attributes,
+          run = [e * 4, g.index.count];
+        for (let i = 0; i < position.count; i++) {
+          P[(v + i) * 3] = position.array[i * 3] + it.pos.x;
+          P[(v + i) * 3 + 1] = position.array[i * 3 + 1];
+          P[(v + i) * 3 + 2] = position.array[i * 3 + 2] + it.pos.z;
+          for (let c = 0; c < 3; c++) N[(v + i) * 4 + c] = Math.round(clamp(normal.array[i * 3 + c], -1, 1) * 127);
+          id[v + i] = k * 3 + q;
+        }
+        A.set(aA.array, v * 4);
+        for (let i = 0; i < g.index.count; i++) I[e + i] = g.index.array[i] + v;
+        v += position.count;
+        e += g.index.count;
+        return run;
+      });
+      it.shape = it.geos[2]; // what tools/export.cjs takes along
+      it.geos = null;
+      it.mat = new THREE.Matrix4().setPosition(it.pos);
+    });
+    const g = new THREE.BufferGeometry(),
+      most = this.items.length * 2,
+      fade = Array.from({ length: Math.ceil((this.items.length * 3) / 4) }, () => new THREE.Vector4());
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(N, 4, true));
+    g.setAttribute('aA', new THREE.BufferAttribute(A, 4));
+    g.setAttribute('aP', new THREE.BufferAttribute(id, 1));
+    g.setIndex(new THREE.BufferAttribute(I, 1));
+    const m = this.material;
+    m.vertexShader = m.vertexShader
+      .replace('attribute float iF;', `attribute float aP; uniform vec4 uFd[${fade.length}];`)
+      .replace('vFd=iF;', 'int fd=int(aP+.5); vFd=uFd[fd/4][fd%4];');
+    m.uniforms.uFd = { value: fade };
+    this.fade = fade;
+    const mesh = new THREE.Mesh(g, m);
+    // three.js draws whatever says it is a batch with one call for many stretches of the index
+    Object.assign(mesh, {
+      isBatchedMesh: true,
+      _colorsTexture: null,
+      colorTexture: null,
+      _matricesTexture: null,
+      _indirectTexture: null,
+      _multiDrawInstances: null,
+      _multiDrawStarts: new Int32Array(most),
+      _multiDrawCounts: new Int32Array(most),
+      _multiDrawCount: 0,
+      frustumCulled: false,
+      renderOrder: 1,
+    });
+    this.mesh = mesh;
+    this.sets = [{ m: mesh, n: 0 }];
+    this.scene.add(mesh);
+    return this;
+  }
+  update(h, f, detail = 1, dt = 1) {
+    const jump = !this.last || this.last.distanceToSquared(h) > 4,
+      M = this.mesh;
+    (this.last ||= h.clone()).copy(h);
+    if ((this.turn = (this.turn || 0) + 1) % 15 === 1) {
+      (this.order ||= this.items.map((it, k) => [it, k])).sort((a, b) => (a[0].d || 0) - (b[0].d || 0));
+    }
+    let n = 0;
+    const put = (it, k, q, v) => {
+      M._multiDrawStarts[n] = it.run[q][0];
+      M._multiDrawCounts[n++] = it.run[q][1];
+      this.fade[((k * 3 + q) / 4) | 0].setComponent((k * 3 + q) % 4, v);
+    };
+    for (const [it, k] of this.order) {
+      const was = it.vis,
+        dx = it.pos.x - h.x,
+        dy = it.cy - h.y,
+        dz = it.pos.z - h.z,
+        d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      it.d = it.dist_ = d;
+      it.vis = false;
+      if (d > it.far || (d > it.rad + 1 && dx * f.x + dy * f.y + dz * f.z < d * 0.42 - it.rad * 1.25)) continue;
+      it.vis = true;
+      let q = 0;
+      while (q < 2 && d > it.dist[q] * detail * (it.lod <= q ? 1.12 : 1)) q++;
+      if (!was || jump) {
+        it.lod = q;
+        it.mix = 1;
+      } else if (it.mix < 1) it.mix = Math.min(1, it.mix + dt / 1.4);
+      else if (q !== it.lod) {
+        it.from = it.lod;
+        it.lod = q;
+        it.mix = 0.001;
+      }
+      if (it.mix < 1) {
+        put(it, k, it.from, -it.mix);
+        put(it, k, it.lod, it.mix);
+      } else put(it, k, it.lod, 0);
+    }
+    M._multiDrawCount = this.sets[0].n = n;
+    M.visible = n > 0;
+  }
+}
 
 // ================= from a field to a shape =================
 // f: metres to the surface, below 0 inside · box: [x0, y0, z0, x1, y1, z1] · s: width of a cell · skip(x, z): nothing to find in this column of cells
@@ -327,6 +464,10 @@ function crop(T, moon) {
     crest = (a, b, x, z) => {
       const t = clamp(a / T.a / 2 + 0.5, 0, 1),
         n = noise2(x * 0.16 + n0, z * 0.16) * 1.5 + noise2(x * 0.5, z * 0.5 + n0) * 0.45;
+      if (T.stack)
+        return (
+          T.top + n * (T.stack > 1 ? 0.7 : 0.25) - (T.stack > 1 ? 1.6 * sstep(0.3, 1, Math.hypot(a / T.a, b / T.b)) : 0)
+        );
       if (T.sea) return T.top * (1 - 0.42 * t * t) + n - 2.2 * (1 - sstep(0.02, 0.16, t));
       return T.top + n * 0.6 - 4.6 * sstep(0.35, 1, Math.abs(a) / T.a);
     },
@@ -334,19 +475,26 @@ function crop(T, moon) {
       const t = clamp(a / T.a / 2 + 0.5, 0, 1),
         n = noise2(x * 0.21 + n0, z * 0.21 + 3) * 1.5,
         w = T.sea ? T.b * (1 - 0.35 * t) : T.b * Math.sqrt(Math.max(0, 1 - (a / T.a) ** 4));
+      if (T.stack)
+        return (
+          Math.max(Math.abs(a) - T.a, Math.abs(b) - T.b * (1 - 0.3 * (a / T.a) * ((T.seed & 1) * 2 - 1))) -
+          n * 0.9 -
+          buttress(x, z) * 0.7
+        );
       return Math.max(Math.abs(b) - w - n, Math.abs(a) - T.a - n);
     },
-    R = Math.abs(T.a * c) + Math.abs(T.b * s) + 1.8,
-    Q = Math.abs(T.a * s) + Math.abs(T.b * c) + 1.8;
+    room = T.stack ? 4 : 1.8, // nothing wears away at the rim of the box, so the block must not reach it
+    R = Math.abs(T.a * c) + Math.abs(T.b * s) + room,
+    Q = Math.abs(T.a * s) + Math.abs(T.b * c) + room;
   let low = 1e9;
   for (let q = 0; q < 6.28; q += 0.2)
     low = Math.min(low, height(T.x + Math.cos(q) * R * 0.8, T.z + Math.sin(q) * Q * 0.8));
   low = Math.max(low, -3.2) - 0.8;
-  const box = [T.x - R, low, T.z - Q, T.x + R, T.top + 2.4, T.z + Q],
+  const box = [T.x - R, low, T.z - Q, T.x + R, T.top + 2.8, T.z + Q],
     worn = weather({
       box,
-      s: 0.4,
-      keep: T.sea ? 0.6 : 0.62,
+      s: T.stack ? 0.32 : 0.4,
+      keep: T.stack ? 0.7 : T.sea ? 0.6 : 0.62,
       whole: (x, y, z) => {
         const [a, b] = ab(x, z);
         return edge(a, b, x, z) < 0 && y < crest(a, b, x, z);
@@ -359,7 +507,8 @@ function crop(T, moon) {
           ? // waves break into it where it is weakest: between two such places a pier is left
             (0.07 + 1.1 * Math.exp(-(((y - 0.5) / 1.15) ** 2)) * sstep(-0.12, 0.3, noise2(a * 0.17 + n0, 5) + 0.12)) *
               lerp(0.3, 1.4, clamp(a / T.a / 2 + 0.5, 0, 1))
-          : 0.34 + 0.3 * Math.exp(-(((y - g - 0.7) / 0.9) ** 2));
+          : (T.stack ? 0.3 + 0.5 * sstep(-0.1, 0.3, noise2(x * 0.3 + n0, z * 0.3 + y * 0.12)) : 0.34) +
+              0.3 * Math.exp(-(((y - g - 0.7) / 0.9) ** 2));
       },
     }),
     f = (x, y, z) => {
@@ -391,6 +540,211 @@ function crop(T, moon) {
       ),
     }));
   return { parts, walls, f, tall: T.top - low, ledges: T.sea ? [] : ledges(f, try_, 900, 26, r) };
+}
+
+// ================= the shelf =================
+// Where hard rock meets the waves they have planed it off, bed by bed: flat, split along its joints, with low steps where one bed ends and the next begins
+export function pave(x, z) {
+  const y = LAND.shelf(x, z);
+  if (y < -9) return -99;
+  const o = rock(x, y, z),
+    d = Math.min(o.da, o.db),
+    step = (o.id - 0.5) * 0.11 + noise2(x * 0.16 + 4, z * 0.16) * 0.12;
+  return (
+    y +
+    step +
+    0.07 -
+    0.1 * Math.exp(-d / 0.035) -
+    0.03 * Math.exp(-d / 0.12) -
+    0.2 * Math.exp(-master(x, z) / 0.1) +
+    noise2(x * 2.3, z * 2.3) * 0.02
+  );
+}
+function shelves() {
+  const list = [],
+    W = 13;
+  for (let x0 = -198; x0 < 198; x0 += W) {
+    const xm = x0 + W / 2,
+      zm = shoreZ(xm) - 0.5,
+      D = 20;
+    let some = 0;
+    for (let i = 0; i < 40; i++) some += LAND.shelf(x0 + hash(i) * W, zm + (hash(i + 50) - 0.5) * 14) > -1;
+    if (some < 4) continue;
+    const geos = sheet(x0, zm - D / 2, W, D, [0.13, 0.28, 0.65], pave, 0.55);
+    if (geos[0].index.count > 300) list.push({ x: xm, z: zm, rad: 12, geos });
+  }
+  return list;
+}
+
+// ================= ledges =================
+// The rest of the bedrock, wherever the soil is too thin to hide it: the edges of the beds, one above the other across a slope, and bare floors of stone on the plain
+export function ledge(x, z) {
+  const thin = LAND.thinAt(x, z);
+  if (thin < 0.12) return -99;
+  const g = height(x, z),
+    e = emerge(lie(x, g, z), 0, thin);
+  if (e < -0.4) return g - 0.45; // it breaks off here, straight down into the ground
+  const o = rock(x, g + 0.02, z),
+    d = Math.min(o.da, o.db),
+    big = clamp(e / 0.4, 0.15, 1),
+    skew = (die2(o.id, 1) - 0.5) * (o.da - o.db) * 0.16; // no two blocks have settled alike
+  if (o.id < 0.16 && e > 0.2) return g + e * 0.3 - 0.06 + noise2(x * 1.7, z * 1.7) * 0.06; // this one has gone
+  return (
+    g +
+    e +
+    ((die2(o.id, 2) - 0.5) * 0.3 + skew) * big -
+    (0.5 * Math.exp(-((d / 0.055) ** 2)) + 0.05 * Math.exp(-d / 0.1)) * big +
+    noise2(x * 0.9, z * 0.9) * 0.05 * big +
+    noise2(x * 3.1, z * 3.1) * 0.016
+  );
+}
+const die2 = (id, n) => hash(id * 977 + n * 31);
+// a piece of country as a grid of points, kept only where top(x, z) comes out of the ground
+function sheet(x0, z0, W, D, cells, top, deep) {
+  return cells.map((s) => {
+    const nx = Math.round(W / s),
+      nz = Math.round(D / s),
+      P = [],
+      A = [],
+      I = [],
+      id = new Int32Array((nx + 1) * (nz + 1)).fill(-1),
+      on = new Uint8Array(id.length);
+    for (let j = 0, q = 0; j <= nz; j++)
+      for (let i = 0; i <= nx; i++, q++) {
+        const x = x0 + (i / nx) * W,
+          z = z0 + (j / nz) * D,
+          y = top(x, z);
+        if (y < -9) continue;
+        const g = height(x, z);
+        if (y < g - deep) continue;
+        on[q] = y > g - 0.02 ? 1 : 0;
+        id[q] = P.length / 3;
+        P.push(x - x0 - W / 2, y, z - z0 - D / 2);
+        A.push(0, rock(x, y, z).tone, lie(x, y, z), 0);
+      }
+    for (let j = 1; j <= nz; j++)
+      for (let i = 1; i <= nx; i++) {
+        const q = j * (nx + 1) + i,
+          a = id[q - nx - 2],
+          b = id[q - nx - 1],
+          c = id[q],
+          d = id[q - 1];
+        if (Math.min(a, b, c, d) >= 0 && on[q] + on[q - 1] + on[q - nx - 1] + on[q - nx - 2]) I.push(a, d, b, b, d, c);
+      }
+    const g = shape(P, new Array(P.length).fill(0), A, I);
+    g.computeVertexNormals();
+    return g;
+  });
+}
+function ledgeSheets() {
+  const list = [],
+    W = 20;
+  for (let z0 = 0; z0 < 190; z0 += W)
+    for (let x0 = -192; x0 < 192; x0 += W) {
+      let some = 0;
+      for (let j = 0.5; j < W; j++)
+        for (let i = 0.5; i < W; i++)
+          if (LAND.thinAt(x0 + i, z0 + j) > 0.2 && ledge(x0 + i, z0 + j) > height(x0 + i, z0 + j)) some++;
+      if (some < 5) continue;
+      const geos = sheet(x0, z0, W, W, [0.16, 0.32, 0.7], ledge, 0.5);
+      if (geos[0].index && geos[0].index.count > 150)
+        list.push({ x: x0 + W / 2, z: z0 + W / 2, rad: 14.2, y: height(x0 + W / 2, z0 + W / 2), geos });
+    }
+  return list;
+}
+
+// ================= the dyke =================
+// The crack through which the lava came. Harder than the sand it filled, so it is left standing as a wall that nobody built
+function dyke(moon) {
+  const d = LAND.dyke;
+  if (!d) return {};
+  const { x: X, z: Z, dx, dz, w } = d,
+    inner = LAND.crops.filter((o) => !o.sea && Math.abs(beside(o.x, o.z)[0]) < o.a && beside(o.x, o.z)[1] < d.len + 6),
+    list = [],
+    SEG = 9,
+    crown = (x, z, t) => {
+      let y = height(x, z) + d.out(t);
+      // where it goes through a face it stands out of that too
+      for (const o of inner) {
+        const c = Math.cos(o.yaw),
+          s = Math.sin(o.yaw),
+          a = (x - o.x) * c + (z - o.z) * s,
+          b = -(x - o.x) * s + (z - o.z) * c;
+        if (b > -o.b - 0.6 && b < o.b * 0.6 && Math.abs(a) < o.a)
+          y = Math.max(y, lerp(height(x, z) + 1.4, o.top + 0.2, sstep(-o.b - 0.6, -o.b * 0.35, b)));
+      }
+      return y;
+    },
+    f = (x, y, z) => {
+      const [e, t] = beside(x, z);
+      if (Math.abs(e) > w / 2 + 0.6) return 1;
+      const [seam, no] = comb(t, y, 5),
+        // here and there the crust that froze first against the sand still covers them
+        open = sstep(-0.05, 0.12, noise2(t * 0.45 + (e > 0 ? 9 : 0), y * 0.55)),
+        id = lerp(0.5, no, open),
+        // it comes apart along its columns, a few at a time: the top is a broken stair, and the two sides do not break alike
+        k = Math.floor(t / 0.55 + 0.35 * noise2(t * 2, 8)),
+        half = e + 0.5 * noise2(t * 0.6, 50) > 0 ? 1 : 0,
+        top =
+          crown(x, z, t) - 0.62 * hash(k * 2 + half + 300) ** 1.5 - 0.22 * hash(k * 3 + 7) * half + 0.1 * (id - 0.5),
+        side =
+          Math.abs(e) -
+          w / 2 -
+          noise2(t * 0.35, y * 0.4 + (e > 0 ? 30 : 0)) * 0.35 -
+          (id - 0.5) * 0.22 -
+          (hash(no * 97) < 0.2 ? -0.16 : 0) * open +
+          0.05 * open * Math.exp(-seam / 0.025);
+      return Math.max(side, (y - top) * 0.8, t - d.len, d.from - t);
+    };
+  for (let t0 = d.from; t0 < d.len; t0 += SEG) {
+    const t1 = Math.min(d.len, t0 + SEG);
+    let hi = -99,
+      lo = 99;
+    for (let t = t0; t <= t1; t += 0.5) {
+      const x = X + dx * t,
+        z = Z + dz * t,
+        g = height(x, z),
+        c = crown(x, z, t);
+      if (c - g < 0.12) continue;
+      hi = Math.max(hi, c);
+      lo = Math.min(lo, g);
+    }
+    if (hi < lo) continue;
+    const xa = X + dx * t0,
+      xb = X + dx * t1,
+      za = Z + dz * t0,
+      zb = Z + dz * t1,
+      cx = (xa + xb) / 2,
+      cz = (za + zb) / 2,
+      body = {
+        f,
+        bulk: f,
+        box: [
+          Math.min(xa, xb) - 1.3,
+          lo - 0.5,
+          Math.min(za, zb) - 1.3,
+          Math.max(xa, xb) + 1.3,
+          hi + 0.4,
+          Math.max(za, zb) + 1.3,
+        ],
+        skip: (x, z) => {
+          const [e, t] = beside(x, z);
+          return Math.abs(e) > w / 2 + 0.7 || t < t0 - 0.3 || t > t1 + 0.3 || crown(x, z, t) < height(x, z) - 0.7;
+        },
+        low: (x, z) => height(x, z) - 0.6,
+      };
+    const geos = [0.13, 0.26, 0.6].map((s) => piece(skin(body, s, moon), cx, cz));
+    if (geos[0].index.count > 60) list.push({ x: cx, z: cz, rad: SEG / 2 + 2, geos });
+  }
+  const walls = [];
+  for (let t = d.from; t < d.len; t += 0.5) {
+    const x = X + dx * t,
+      z = Z + dz * t,
+      g = height(x, z),
+      h = crown(x, z, t) - g;
+    if (h > 0.55) walls.push({ kind: 'rock', pos: new THREE.Vector3(x, g, z), tr: w / 2 + 0.05, h });
+  }
+  return { parts: list, walls, f, ledges: [] };
 }
 
 // ================= what has come off =================
@@ -446,6 +800,50 @@ const blockGeo = (n, seed) => {
   return g;
 };
 const strong = beds.filter((b) => b.hard > 0.6 && b.t < 1.3);
+// where a loose stone comes from: [its height in the pile of beds, whether it is lava]. Stones only ever go down, so it is a hard bed at this height or a
+// little above; lava lies near the dyke and where the flow reached the shore, and from there the waves have carried it along the beach, less and less of it
+export function stoneOf(x, z, r) {
+  const Y = lie(x, height(x, z), z),
+    b = strong.find((o) => o.y > Y - 0.3) || strong[strong.length - 1],
+    [e, t] = beside(x, z);
+  let p = LAND.dyke && t < LAND.dyke.len ? 0.8 * Math.exp(-Math.max(0, Math.abs(e) - 0.8) / 2.2) : 0;
+  for (const o of LAND.lava)
+    if (Math.abs(z - o.z) < 16) p = Math.max(p, 0.92 * Math.exp(-Math.max(0, Math.abs(x - o.x) - o.a) / 13));
+  return [b.y + b.t / 2, r() < p ? 1 : 0];
+}
+// what the streams carry: blocks under the falls, cobbles in the canyon, pebbles at the sea, rounder and smaller the further they came. They lie in the
+// shallows and heap up on the inner side of every bend, each leaning on the next one downstream, as running water leaves them
+export function cobbles(r, many = 900) {
+  const L = [];
+  for (const S of LAND.streams) {
+    const c = LAND.canyons.find((o) => o.S === S),
+      from = c ? c.i - 4 : S.length - 6,
+      whole = S[from].s;
+    for (let i = 6; i < from; i++) {
+      const p = S[i],
+        a = S[Math.max(0, i - 6)],
+        b = S[Math.min(from, i + 6)],
+        l = Math.hypot(b.x - a.x, b.z - a.z) || 1,
+        ux = (b.x - a.x) / l,
+        uz = (b.z - a.z) / l,
+        // which way it bends here, and how much
+        bend = clamp((((p.x - a.x) * (b.z - p.z) - (p.z - a.z) * (b.x - p.x)) / (l * l)) * 14, -1, 1),
+        far = 1 - p.s / whole,
+        n = (0.5 + 3.2 * Math.abs(bend) + 9 * Math.max(0, p.fall || 0)) * (0.5 + r());
+      for (let q = 0; q < n; q++) {
+        const bar = r() < 0.25 + 0.6 * Math.abs(bend),
+          e = bar ? Math.sign(bend) * p.w * (0.55 + 0.75 * r()) : (r() * 2 - 1) * p.w * 0.9,
+          k = (r() - 0.5) * 0.9,
+          x = p.x - uz * e + ux * k,
+          z = p.z + ux * e + uz * k,
+          s = lerp(0.17, 0.045, sstep(0, 0.8, far)) * (0.45 + 1.1 * r() * r());
+        L.push({ x, z, s, yaw: Math.atan2(ux, uz), far });
+      }
+    }
+  }
+  while (L.length > many) L.splice((r() * L.length) | 0, 1);
+  return L;
+}
 // from: places at the foot of a face, [x, z] · f: the face itself
 function rubble(from, f, many, r, ok) {
   const L = [];
@@ -681,7 +1079,7 @@ const columnsAt = (x, z) => {
 export const onColumns = (x, z) => columnsAt(x, z) > height(x, z) + 0.02;
 // what your feet stand on: the land, the top of a column, or the rim of a canyon, where the rock reaches further out than the earth does
 export function foot(x, z) {
-  const h = Math.max(height(x, z), columnsAt(x, z)),
+  const h = Math.max(height(x, z), columnsAt(x, z), pave(x, z), ledge(x, z)),
     g = LAND.wall(x, z);
   return g > 0.85 && g < 3.2 ? Math.max(h, rimAt(x, z)) : h;
 }
@@ -692,35 +1090,27 @@ export async function makeRock(scene, moon, rest) {
     fields = [],
     walls = [],
     hold = [],
-    show = (p, m, w) => {
-      const f = new Field(scene, m, p.geos, [2, 2, 2], [p.rad < 9 ? 12 : 16, p.rad < 9 ? 30 : 38], 170);
-      fields.push(f);
-      f.add({
-        kind: 'rock',
-        pos: new THREE.Vector3(p.x, 0, p.z),
-        scale: 1,
-        yaw: 0,
-        rad: p.rad,
-        cy: 3,
-        a: [0.5, w, 0, 0],
-      });
+    kinds = new Map(),
+    show = (p, m, w, far = 170) => {
+      if (!kinds.has(m)) kinds.set(m, new Quarry(scene, m, w));
+      kinds.get(m).add(p, p.rad < 9 ? 12 : 16, p.rad < 9 ? 30 : 38, far);
     },
     // the wall that a fall keeps wet needs to know where that is
-    bed = (F) => {
+    bed = (F, salt) => {
+      const defs = salt ? { ONE: '.3', BEDS: '', SALT: '' } : { ONE: '.3', BEDS: '' };
+      if (salt) F = 'salt';
+      if (F === 'ledge') defs.LEDGE = '';
       if (!beds.has(F))
         beds.set(
           F,
           soften(
-            rockMaterial(
-              { BEDS: '' },
-              {
-                uFall: {
-                  value: F
-                    ? new THREE.Vector4(F.lip.x + F.lip.dx * 1.4, F.lip.z + F.lip.dz * 1.4, F.pool.y, F.lip.y)
-                    : new THREE.Vector4(9e3, 9e3, 0, 1),
-                },
+            rockMaterial(defs, {
+              uFall: {
+                value: F?.lip
+                  ? new THREE.Vector4(F.lip.x + F.lip.dx * 1.4, F.lip.z + F.lip.dz * 1.4, F.pool.y, F.lip.y)
+                  : new THREE.Vector4(9e3, 9e3, 0, 1),
               },
-            ),
+            }),
           ),
         );
       return beds.get(F);
@@ -745,8 +1135,8 @@ export async function makeRock(scene, moon, rest) {
     clear = (x, z, s) => LAND.onPath(x, z) > s + 0.55 && LAND.bank(x, z) > s * 0.4;
   for (const T of LAND.crops) {
     const o = crop(T, moon);
-    take(o, bed(null));
-    drop(o, T.sea ? 90 : 80, clear);
+    take(o, bed(null, T.sea));
+    drop(o, T.sea ? 90 : T.stack ? 45 : 80, clear);
     await rest();
   }
   for (const [i, G] of LAND.canyons.entries())
@@ -778,13 +1168,30 @@ export async function makeRock(scene, moon, rest) {
         walls.push({ kind: 'rock', pos: new THREE.Vector3(o.x, o.y - o.s, o.z), tr: o.s * 0.85, h: o.s * 1.6 });
     }
   }
+  for (const p of shelves()) show(p, bed(null, true), 0.3);
+  await rest();
+  for (const p of ledgeSheets()) show(p, bed('ledge'), 0.3, 75);
+  await rest();
+  {
+    const o = dyke(moon);
+    if (o.parts) {
+      take(o, soften(rockMaterial({ ONE: '.3', BASALT: '', DYKE: '' })));
+    }
+    await rest();
+  }
   columnsAt(0, 0);
-  const black = soften(rockMaterial({ BASALT: '' }));
+  const black = soften(rockMaterial({ ONE: '.6', BASALT: '' }));
   for (const c of flows) {
     show({ x: c.o.x, z: c.o.z, rad: c.far + 1, geos: [0, 1, 2].map((l) => c.geo(l, moon)) }, black, 0.6);
     await rest();
   }
-  return { fields, walls, ledges: hold };
+  fields.push(...[...kinds.values()].map((q) => q.build()));
+  return {
+    fields,
+    walls,
+    ledges: hold,
+    salt: soften(rockMaterial({ BEDS: '', SALT: '' }, { uFall: { value: new THREE.Vector4(9e3, 9e3, 0, 1) } })),
+  };
 }
 
 // ================= falling water =================

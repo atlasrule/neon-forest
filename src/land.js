@@ -1,3 +1,5 @@
+import { lieIn, firm, emerge, CAP } from './pile.js';
+
 // The land, shaped by water. Rain falls on every square metre, finds its way down to the sea and takes a little soil along;
 // after enough of it there are valleys, and the largest of them has a stream. Everything else asks the land where it belongs:
 // the clearing lies where it is most level, the path goes where walking is easiest, pools and the cave where the shore is hard rock.
@@ -232,11 +234,13 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
   const streams = mouths.map(trace).filter(Boolean),
     stream = streams.flat();
 
-  // ---- a stream with enough water behind it runs over a block of hard rock that stands higher than the land before it. Where it drops
-  // off the edge it has cut its way back, metre by metre: a canyon, and at its head a waterfall. The more water, the higher the block it could cut ----
+  // ---- the land was lifted once, and a thick hard bed holds what is left of it: a high plain that ends in one long scarp. Every stream falls
+  // over it, and each has cut its way back into it, metre by metre: a canyon, and at its head a waterfall ----
   const r2 = rng(seed + 1), // its own dice, so that the rock does not reshuffle the wood
     lifted = new Float32Array(n),
-    canyons = [];
+    canyons = [],
+    UP = 7.4,
+    cuts = [];
   for (const S of streams) {
     let b = -1e9,
       I = 0;
@@ -258,26 +262,39 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
       }
     }
     if (!I) continue; // too short: there is nothing above it that could fall
-    const UP = clamp(3.4 + 0.082 * Math.sqrt(S[I].a), 4.5, 8.5),
-      spine = S.filter((p, i) => i > I - 50 && i % 5 === 0),
-      other = streams.filter((o) => o !== S).flatMap((o) => o.filter((p, i) => i % 5 === 0)),
+    cuts.push({ S, I });
+  }
+  // the scarp: it stands furthest forward where a stream has not yet undone it, and swings back in bays between them
+  const front = (x) => {
+    let a = 0.1 * (68 + noise2(x * 0.021 + 5, 8) * 16),
+      w = 0.1;
+    for (const { S, I } of cuts) {
+      const m = S[I - 88],
+        g = Math.exp(-(((x - m.x) / 30) ** 2));
+      a += g * (m.z + 3);
+      w += g;
+    }
+    return a / w + noise2(x * 0.09, 2) * 3;
+  };
+  for (let k = 0; k < n; k++) {
+    const x = px(k % G);
+    lifted[k] = UP * sstep(-7, 6, px((k / G) | 0) - front(x));
+  }
+  for (const { S, I } of cuts) {
+    const spine = S.filter((p, i) => i > I - 50 && i % 5 === 0),
       mouth = spine[0],
       far = (L, x, z) => {
         let d = 1e9;
         for (const p of L) d = Math.min(d, (p.x - x) ** 2 + (p.z - z) ** 2);
         return Math.sqrt(d);
       };
+    // close to a canyon there is always enough of the high ground left to hold its walls
     for (let k = 0; k < n; k++) {
       const x = px(k % G),
         z = px((k / G) | 0),
-        d = far(spine, x, z) + noise2(x * 0.05 + 33, z * 0.05) * 7,
-        // towards the sea the block ends in a short steep brow, on every other side it sinks slowly into the land
-        front = 1 - sstep(-4, 26, z - mouth.z),
-        R = lerp(66, 26, front);
-      if (d > R) continue;
-      const v = UP * (1 - sstep(lerp(17, 9, front), R, d)) * sstep(7, 32, far(other, x, z));
-      lifted[k] += v;
-      h[k] += v;
+        d = far(spine, x, z) + noise2(x * 0.05 + 33, z * 0.05) * 5,
+        R = lerp(34, 24, 1 - sstep(-4, 26, z - mouth.z));
+      if (d < R) lifted[k] = Math.max(lifted[k], UP * (1 - sstep(10, R, d)));
     }
     for (let i = I; i < S.length; i++) S[i].y += UP;
     // how wide it is along the way: a narrow slot in the middle, a round basin where the water lands
@@ -308,6 +325,35 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
       lip = { x: a.x, z: a.z, y: a.y, w: a.w, dx: (c.x - a.x) / l, dz: (c.z - a.z) / l },
       pool = { x: S[end].x, z: S[end].z, y: S[end].y, r: pts[pts.length - 1][2] };
     canyons.push({ S, i: I, up: UP, pts, lip, pool });
+  }
+  // ---- the pile of beds under it all, hung from the edges of the falls. The first canyon follows a fault: broken rock is quickly carried away,
+  // and the beds on its two sides no longer meet ----
+  const story = { lips: canyons.map((c) => ({ x: c.lip.x, z: c.lip.z, y: c.lip.y })), faults: [] };
+  if (canyons.length) {
+    const { lip, pts } = canyons[0],
+      m = pts[0],
+      l = Math.hypot(lip.x - m[0], lip.z - m[1]);
+    story.faults.push({ x: m[0], z: m[1], dx: (lip.x - m[0]) / l, dz: (lip.z - m[1]) / l, off: 2.4, throw: 0.95 });
+  }
+  // every hard bed makes a low step in the ground where it comes out, every clay a hollow
+  {
+    const add = new Float32Array(n);
+    for (let k = 0; k < n; k++) {
+      const x = px(k % G),
+        z = px((k / G) | 0);
+      if (u[k] < 14) continue;
+      add[k] = (firm(lieIn(story, x, h[k] + lifted[k], z)) - 0.62) * 1.5 * sstep(14, 26, u[k]);
+    }
+    const near = streams.flatMap((o) => o.filter((p, i) => i % 4 === 0));
+    for (let k = 0; k < n; k++) {
+      h[k] += lifted[k];
+      if (!add[k]) continue;
+      let d = 1e9;
+      const x = px(k % G),
+        z = px((k / G) | 0);
+      for (const p of near) d = Math.min(d, (p.x - x) ** 2 + (p.z - z) ** 2);
+      h[k] += add[k] * sstep(3, 11, Math.sqrt(d));
+    }
   }
 
   // ---- what is carved is kept as a difference to the plain land, on half-metre squares ----
@@ -368,6 +414,26 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
       sstep(-0.1, 0.42, noise2(x * 0.043 + 70, 3.3) + 0.25 * noise2(x * 0.13, 9)) *
       sstep(5, 12, off(x)) *
       sstep(3.5, 9, Math.abs(x));
+  // where it is hard the waves have planed it down to a shelf, just above the water: it dips under the beach on one side and breaks off on the other
+  const shelfAt = (x, z) => {
+    const U = z - shoreZ(x),
+      w = noise2(x * 0.11 + 20, z * 0.11) * 0.35;
+    return sstep(0.5, 0.72, hard(x) + w) * sstep(-8.5, -6, U + w * 7) * (1 - sstep(5, 7.5, U + w * 5));
+  };
+  const shelf = (x, z) => {
+    if (Math.abs(z - shoreZ(x)) > 11) return -99;
+    const m = shelfAt(x, z);
+    if (m < 0.03) return -99;
+    let y = 0.2 + 0.03 * (z - shoreZ(x)) - 1.3 * (1 - m);
+    for (const p of pools) {
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d > p.r * 1.5) continue;
+      const e = d / p.r + noise2(x * 1.7 + p.x, z * 1.7) * 0.22;
+      if (e < 1) y = Math.min(y, p.y + 0.03 - p.d * (1 - e * e * e));
+    }
+    return y;
+  };
+  const pools = [];
   let cave = null;
   {
     let b = -1;
@@ -396,7 +462,8 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
     });
   }
 
-  // ---- and where lava once cooled slowly it has split into columns. The first such place is near enough to be seen from where you arrive ----
+  // ---- the lava came up in one place and ran along the shore. There it lies thickest and has cooled slowest: tall, wide columns; further off it is thin and
+  // finely split. What the sea has left of it: the first piece, where it came up, is near enough to be seen from where you arrive ----
   const lava = [];
   for (let q = 0; q < 4; q++) {
     let b = 0.42,
@@ -415,15 +482,16 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
       }
     }
     if (X === null) continue;
-    const a = q ? 6 + 5 * r2() : 8.6;
+    const a = q ? 6 + 4 * r2() : 8.6,
+      far = q ? Math.abs(X - lava[0].x) : 0;
     lava.push({
       x: X,
-      z: shoreZ(X) + 1.5 + (q ? (r2() - 0.5) * 3 : 0),
-      yaw: Math.atan2(-(shoreZ(X + 1) - shoreZ(X - 1)) / 2, 1) + (q ? (r2() - 0.5) * 0.7 : 0),
+      z: shoreZ(X) + 1.5,
+      yaw: Math.atan2(-(shoreZ(X + 1) - shoreZ(X - 1)) / 2, 1),
       a,
-      b: q ? 6.5 + 3.5 * r2() : 9.2,
-      h: q ? 2.6 + 3.2 * r2() : 4.3,
-      step: 0.46 + 0.2 * r2(), // slow cooling makes thick columns
+      b: q ? 6.5 + 2.5 * r2() : 9.2,
+      h: 4.7 - 1.9 * sstep(20, 220, far),
+      step: 0.6 - 0.17 * sstep(20, 220, far),
       seed: (r2() * 1e6) | 0,
     });
   }
@@ -595,6 +663,68 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
     for (let k = 0; k < M * M; k++) if (GD[k] >= SOIL && GD[k] < 12) D[k] = keep[k];
   }
 
+  // ---- the dyke the lava came up through: a wall of basalt, a good metre thick, from under the first flow inland and on into the scarp. It fills the
+  // second fault. In the sand of the shore it stands out, elsewhere the soil hides most of it ----
+  let dyke = null;
+  if (lava.length) {
+    const o = lava[0];
+    let b = -1e9;
+    for (let t = -0.7; t <= 0.7; t += 0.05) {
+      const dx = Math.sin(t),
+        dz = Math.cos(t);
+      let d = 1e9;
+      for (let s = 8; s < 78; s += 2) {
+        const x = o.x + dx * s,
+          z = o.z + dz * s;
+        d = Math.min(d, Math.hypot(x - circle.x, z - circle.z) - 11);
+        for (const p of stream) if (Math.abs(p.x - x) < 24) d = Math.min(d, Math.hypot(p.x - x, p.z - z) - 5);
+      }
+      const v = Math.min(d, 9) - Math.abs(t) * 3;
+      if (v > b) {
+        b = v;
+        dyke = { x: o.x, z: o.z, dx, dz };
+      }
+    }
+    let L = 30;
+    while (L < 110 && dyke.z + dyke.dz * L < front(dyke.x + dyke.dx * L) + 9) L++;
+    dyke.len = L;
+    dyke.w = 1.35;
+    dyke.from = -(o.b + 13);
+    // how far it stands out of the ground, t metres along. Long stretches lie under the soil; where it shows, it rises and ends abruptly
+    dyke.out = (t) => {
+      const v =
+        noise2(t * 0.09 + 40, 7) +
+        0.4 * Math.exp(-(((t - 13) / 8) ** 2)) +
+        0.34 * sstep(L - 26, L - 14, t) +
+        (t < -o.b ? 0.4 : 0);
+      return v < 0.12 ? -0.6 : 0.35 + 1.9 * sstep(0.12, 0.5, v) * (0.55 + 0.9 * Math.abs(noise2(t * 0.23, 3)) * 2);
+    };
+    story.faults.push({ x: dyke.x, z: dyke.z, dx: dyke.dx, dz: dyke.dz, off: 0, throw: -0.65 });
+    for (let t = dyke.from; t < L; t += 0.5)
+      if (dyke.out(t) > 0)
+        each(
+          dyke.x + dyke.dx * t,
+          dyke.z + dyke.dz * t,
+          6,
+          (k, d) => (ST[k] = Math.min(ST[k], Math.max(0, d - 0.7) * 1.9)),
+        );
+  }
+
+  // earth has crept down against it, more on the uphill side
+  if (dyke) {
+    const add = new Float32Array(M * M);
+    for (let t = dyke.from; t < dyke.len - 12; t += 0.5) {
+      const y = dyke.out(t);
+      if (y < 0) continue;
+      each(dyke.x + dyke.dx * t, dyke.z + dyke.dz * t, 4.5, (k, d, X, Z) => {
+        if (inl(X, Z) < 7) return;
+        const e = (X - dyke.x) * dyke.dz - (Z - dyke.z) * dyke.dx;
+        add[k] = Math.max(add[k], y * (1 - sstep(0.4, 4.3, d)) * (0.34 + 0.22 * noise2(t * 0.2, e > 0 ? 5 : 11) * 2));
+      });
+    }
+    for (let k = 0; k < M * M; k++) if (add[k]) D[k] += add[k];
+  }
+
   // ---- where the bedrock comes out of the ground. Nothing stands there on its own: at the shore a ridge of hard rock runs on into the sea, and the
   // further out, the less the waves have left of it: cliff, arch, stack, reef. Inland a slope has worn back until the rock behind it shows ----
   const crops = [];
@@ -609,10 +739,10 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
             b = -(X - o.x) * s + (Z - o.z) * c,
             // the back of a face lies under earth, and the wood goes on over it
             q = Math.hypot(
-              Math.max(0, Math.abs(a) - o.a),
-              Math.max(0, (o.sea ? Math.abs(b) : b > 0 ? b + o.b * 0.65 : -b) - o.b),
+              Math.max(0, Math.abs(a) - o.a) * (o.sea || o.stack ? 1 : 2.2),
+              Math.max(0, (o.sea || o.stack ? Math.abs(b) : b > 0 ? b + o.b * 0.65 : -b) - o.b),
             );
-          ST[k] = Math.min(ST[k], q);
+          ST[k] = Math.min(ST[k], o.sea || o.stack || b < -o.b * 0.4 ? q : q * 2.6);
         });
       };
     // ridges at the shore: the first within sight of where you arrive
@@ -650,28 +780,37 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
       });
     }
     // inland: where the land falls away most steeply within a few steps, first of all at the brow of the block the streams have cut
-    for (let q = 0; q < 9; q++) {
+    for (let q = 0; q < 12; q++) {
       let b = 1.1,
         t = null;
       for (let i = 0; i < 1500; i++) {
         const w = r2() * 6.28318,
-          d = q ? 38 + r2() * 145 : 26 + r2() * 34,
-          x = Math.cos(w) * d,
-          z = 6 + Math.sin(w) * d,
-          a = 6 + 4 * r2();
+          d = 38 + r2() * 145,
+          // most of them along the scarp; the first where the dyke goes into it, so that you can see what the heat has done
+          at =
+            q || !dyke
+              ? null
+              : [
+                  dyke.x + dyke.dx * (dyke.len - 9) + (r2() - 0.5) * 5,
+                  dyke.z + dyke.dz * (dyke.len - 9) + (r2() - 0.5) * 8,
+                ],
+          X0 = (r2() - 0.5) * 350,
+          x = at ? at[0] : q < 10 ? X0 : Math.cos(w) * d,
+          z = at ? at[1] : q < 10 ? front(X0) + (r2() - 0.5) * 9 : 6 + Math.sin(w) * d,
+          a = 6.5 + 4.5 * r2();
         if (
           inl(x, z) < 22 ||
           Math.hypot(x - circle.x, z - circle.z) < 13 + a ||
           rests.some((p) => Math.hypot(p.x - x, p.z - z) < 8 + a) ||
           stream.some((p) => Math.hypot(p.x - x, p.z - z) < 3 + a * 0.8) ||
           wall(x, z) < a + 3 ||
-          crops.some((o) => Math.hypot(o.x - x, o.z - z) < 40)
+          crops.some((o) => Math.hypot(o.x - x, o.z - z) < 27)
         )
           continue;
         const gx = (now(x + 5, z) - now(x - 5, z)) / 10,
           gz = (now(x, z + 5) - now(x, z - 5)) / 10,
           g = Math.hypot(gx, gz),
-          v = g * 10 + 0.6 * r2() - (q ? 0 : 0.02 * Math.abs(d - 34));
+          v = g * 10 + 0.6 * r2();
         if (v > b) {
           b = v;
           // along the slope; +b looks uphill
@@ -683,6 +822,45 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
         up = now(t.x - Math.sin(t.yaw) * half, t.z + Math.cos(t.yaw) * half);
       put({ ...t, b: half, top: up + 0.5 + 1.1 * r2(), up, sea: false, seed: (r2() * 1e6) | 0 });
     }
+    // as the scarp wore back it left pieces of itself standing: in front of it lone stacks that still carry a slab of the cap on a neck of clay, up on the
+    // plain, near the edge, heaps of what lay over the cap
+    for (let q = 0; q < 5; q++) {
+      const low = q < 3;
+      let b = -1,
+        t = null;
+      for (let i = 0; i < 900; i++) {
+        const x = (r2() - 0.5) * 320,
+          z = front(x) + (low ? -9 - 13 * r2() : 9 + 34 * r2()),
+          a = low ? 3.6 + 3 * r2() : 3 + 3.4 * r2();
+        if (
+          inl(x, z) < 24 ||
+          Math.hypot(x - circle.x, z - circle.z) < 15 ||
+          rests.some((p) => Math.hypot(p.x - x, p.z - z) < 10) ||
+          stream.some((p) => Math.hypot(p.x - x, p.z - z) < a + 5) ||
+          wall(x, z) < a + 5 ||
+          crops.some((o) => Math.hypot(o.x - x, o.z - z) < o.a + a + 6) ||
+          (dyke && Math.abs((x - dyke.x) * dyke.dz - (z - dyke.z) * dyke.dx) < a + 4)
+        )
+          continue;
+        const y = now(x, z),
+          up = y + CAP - lieIn(story, x, y, z), // where the top of the cap lay here
+          v = r2() + (low ? sstep(4, 6, up - y) * (1 - sstep(7.4, 8.6, up - y)) * 2 : 0);
+        if (low && (up - y < 3.6 || up - y > 8)) continue;
+        if (v > b) {
+          b = v;
+          t = {
+            x,
+            z,
+            a,
+            b: 1.9 + 1.3 * r2(),
+            yaw: J + (r2() < 0.5 ? 0 : 1.46),
+            top: low ? up + 0.25 : y + 2.6 + 1.5 * r2(),
+            y,
+          };
+        }
+      }
+      if (t) put({ ...t, stack: low ? 1 : 2, sea: false, seed: (r2() * 1e6) | 0 });
+    }
     // the ground takes part in it: behind a ridge or a brow it is held up by the rock, before it lies what has come down
     for (const o of crops) {
       const c = Math.cos(o.yaw),
@@ -692,10 +870,11 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
         const a = (X - o.x) * c + (Z - o.z) * s,
           b = -(X - o.x) * s + (Z - o.z) * c,
           y = now(X, Z);
+        if (o.stack) return;
         if (o.sea) {
           const U = inl(X, Z),
             w = (1 - sstep(o.b * 0.5, o.b + 6, Math.abs(b))) * sstep(3, 9, U) * (1 - sstep(10, 26, U));
-          if (w > 0) add.push(k, Math.max(0, lerp(1.6, o.top - 1.5, sstep(4, 11, U)) - y) * w * 0.8);
+          if (w > 0) add.push(k, Math.max(0, lerp(1.1, o.top * 0.62, sstep(5, 13, U)) - y) * w * 0.7);
           return;
         }
         const end = 1 - sstep(o.a * 0.55, o.a + 5, Math.abs(a)),
@@ -729,6 +908,10 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
           (sd(x, z) < 0.5 ? 5 : 0) +
           (inl(x, z) < 9 ? 6 : 0) +
           (wall(x, z) > 12 && stone(x, z) < 1.2 ? 40 : 0);
+        if (dyke && Math.abs((x - dyke.x) * dyke.dz - (z - dyke.z) * dyke.dx) < 1.6) {
+          const t = (x - dyke.x) * dyke.dx + (z - dyke.z) * dyke.dz;
+          if (t > dyke.from && t < dyke.len && dyke.out(t) > 0.3) cost[j * G + i] = 0;
+        }
         // nor through a face or over its back
         for (const o of crops) {
           const c = Math.cos(o.yaw),
@@ -831,29 +1014,71 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
         if (d < PD[k]) PD[k] = d;
       });
 
-  // ---- tide pools: basins in the hard rock, between the waves ----
-  const pools = [];
-  for (let i = 0; i < 8000 && pools.length < 30; i++) {
+  // ---- tide pools: basins that stones, turned by the waves, have ground into the shelf; most of them where two joints cross ----
+  for (let i = 0; i < 9000 && pools.length < 34; i++) {
     const x = (r() - 0.5) * 390,
-      U = 1.3 + r() * 3.0,
+      U = -0.6 + r() * 4.8,
       z = shoreZ(x) + U,
-      R = 0.42 + r() * r() * 0.75;
+      R = 0.4 + r() * r() * 0.8;
     if (
-      r() > hard(x) * 0.8 ||
-      Math.hypot(x - cave.x, z - cave.z) < 5 ||
+      shelfAt(x, z) < 0.97 ||
+      shelf(x, z) < raw(x, z) + 0.05 ||
+      Math.hypot(x - cave.x, z - cave.z) < 6 ||
+      lava.some((o) => Math.abs(o.x - x) < o.a + 1.5) ||
       pools.some((p) => Math.hypot(p.x - x, p.z - z) < p.r + R + 0.7)
     )
       continue;
-    const y = raw(x, z) - 0.015,
-      dp = 0.14 + R * 0.2;
-    pools.push({ x, z, r: R, y, d: dp, seed: r() });
-    each(x, z, R + 1.2, (k, d, X, Z) => {
-      const e = d / R + noise2(X * 1.7 + x, Z * 1.7) * 0.22,
-        v =
-          e < 1 ? y - dp * (1 - e * e * e) : Math.max(raw(X, Z) + D[k], y + 0.055 * (1 - sstep(R + 0.25, R + 1.1, d)));
-      D[k] = v - raw(X, Z);
-    });
+    pools.push({ x, z, r: R, y: shelf(x, z) - 0.035, d: 0.16 + R * 0.24, seed: r() });
   }
+  // under the shelf the ground lies a little lower than its stone, so that only the stone is seen
+  for (let k = 0; k < M * M; k++) {
+    const X = qx(k % M),
+      Z = qx((k / M) | 0),
+      U = inl(X, Z);
+    if (U < -2.5 || U > 9) continue;
+    const y = shelf(X, Z);
+    if (y > -9 && y > raw(X, Z) + D[k] - 0.1) D[k] = y - 0.14 - raw(X, Z);
+    if (y > raw(X, Z) + D[k]) ST[k] = 0;
+  }
+
+  // ---- and everywhere else: the beds come out of the ground by themselves wherever the earth over them is thin (pile.js) ----
+  const EM = new Float32Array(M * M).fill(-1),
+    clearOf = (x, z, k) => {
+      let c = Math.min(sstep(1.8, 3.6, PD[k]), sstep(1.5, 4, SD[k]), sstep(5, 8, GD[k]), sstep(12, 18, inl(x, z)));
+      c = Math.min(c, sstep(9, 12, Math.hypot(x - circle.x, z - circle.z)));
+      for (const p of rests) c = Math.min(c, sstep(5, 8, Math.hypot(x - p.x, z - p.z)));
+      for (const o of crops) {
+        const e = Math.max(
+          Math.abs((x - o.x) * Math.cos(o.yaw) + (z - o.z) * Math.sin(o.yaw)) - o.a,
+          Math.abs(-(x - o.x) * Math.sin(o.yaw) + (z - o.z) * Math.cos(o.yaw)) - o.b,
+        );
+        c = Math.min(c, sstep(1, 2.5, e));
+      }
+      if (dyke) c = Math.min(c, sstep(1.2, 2.5, Math.abs((x - dyke.x) * dyke.dz - (z - dyke.z) * dyke.dx)));
+      return c;
+    };
+  for (let k = 0; k < M * M; k++) {
+    const x = qx(k % M),
+      z = qx((k / M) | 0);
+    if (inl(x, z) < 12 || Math.hypot(x, z) > 196) continue;
+    const thin = noise2(x * 0.045 + 60, z * 0.045 + 3) * 0.9 + noise2(x * 0.17, z * 0.17 + 9) * 0.3;
+    if (thin < -0.3) continue;
+    const y = now(x, z),
+      g = Math.hypot(now(x + 1.5, z) - now(x - 1.5, z), now(x, z + 1.5) - now(x, z - 1.5)) / 3,
+      c = clearOf(x, z, k);
+    EM[k] = c > 0 ? thin - (1 - c) * 1.2 + Math.min(0.42, g * 1.15) : -1;
+    if (EM[k] < 0.1) continue;
+    const e = emerge(lieIn(story, x, y, z), 0, EM[k]);
+    if (e > -0.2) ST[k] = Math.min(ST[k], e > 0 ? 0 : -e * 4);
+  }
+  const thinAt = (x, z) => {
+    const X = clamp((x + H) * 2 - 0.5, 0, M - 1.001),
+      Z = clamp((z + H) * 2 - 0.5, 0, M - 1.001),
+      i = X | 0,
+      j = Z | 0,
+      k = j * M + i;
+    return lerp(lerp(EM[k], EM[k + 1], X - i), lerp(EM[k + M], EM[k + M + 1], X - i), Z - j);
+  };
 
   // smooth between the squares: a quadratic B-spline, so slopes have no creases
   const bs = (A, x, z) => {
@@ -890,6 +1115,11 @@ export function carve({ rng, noise2, raw, shoreZ, clamp, lerp, sstep }, seed) {
     canyons,
     lava,
     crops,
+    story,
+    dyke,
+    front,
+    shelf,
+    thinAt,
     hard,
     stream,
     streams,

@@ -16,6 +16,7 @@ import {
   Grid,
   LAND,
 } from './world.js';
+import { lieIn, firm, CAP } from './pile.js';
 
 // cr crown radius at scale 1 · wet, w: the dampness it likes and how fussy it is · from: metres inland where it can stand · tol: patience in shade · seed: how far seeds travel
 export const KIND = [
@@ -58,6 +59,12 @@ export function ecology(seed) {
     }
     return s / 8;
   };
+  // the rock below decides how the ground drinks: sandstone lets the rain through, clay holds it, and what sinks into the cap comes out again at its foot,
+  // where it meets the clay: a line of springs all along the scarp
+  const soil = (x, h, z) => {
+    const Y = lieIn(LAND.story, x, h, z);
+    return (0.62 - firm(Y)) * 0.6 + 0.42 * Math.exp(-(((Y - (CAP - 3)) / 0.7) ** 2));
+  };
   for (let j = 0; j < G; j++)
     for (let i = 0; i < G; i++) {
       const k = j * G + i,
@@ -75,6 +82,7 @@ export function ecology(seed) {
         pond * 0.45 +
         0.55 * Math.exp(-Math.max(0, bank(x, z)) * 0.3) +
         noise2(x * 0.07 + 51, z * 0.07) * 0.16 -
+        soil(x, h, z) -
         0.42 * (1 - sstep(13, 27, -seaward(x, z))); // sand lets the rain straight through
       if (seaward(x, z) < -10 && Math.hypot(x, z - CZ) < R + 6) raw.push(wet[k]);
     }

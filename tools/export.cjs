@@ -28,13 +28,15 @@ fs.mkdirSync('work', { recursive: true });
       const L = {};
       f.items.forEach((it) => {
         if (it.kind === 'stone' || it.magic || it.always) return;
-        (L[it.kind || '?'] ||= []).push(it);
+        (L[it.shape ? 'rock:' + f.items.indexOf(it) : it.kind || '?'] ||= []).push(it); // a piece of the bedrock is a shape of its own
       });
       const tree = fi < w.treeFields.length,
-        G = f.sets[tree ? 1 : f.sets.length - 1].m.geometry;
-      for (const k in L) {
+        all = f.sets[tree ? 1 : f.sets.length - 1].m.geometry;
+      for (const q in L) {
+        const k = q.split(':')[0],
+          G = L[q][0].shape || all;
         if (k === '?' || k === 'magic') continue;
-        const it = L[k],
+        const it = L[q],
           n = G.attributes.position.count,
           part = new Float32Array(n),
           a = G.attributes.aA;

@@ -2,15 +2,28 @@
 import * as THREE from 'three';
 import { noise3 } from './sculpt.js';
 import { clamp, LAND, height } from './world.js';
+import { lie, relief, rock } from './strata.js';
 
+// round on top, upright below: rock goes on down into the ground
+const dome = (x, y, z, a, b, c) => ell(x, Math.max(y, -0.15 * b), z, a, b, c);
 const ell = (x, y, z, a, b, c) => {
   const p = Math.hypot(x / a, y / b, z / c);
   return (p - 1) * Math.min(a, b, c);
 };
+let site = null;
+const world = (x, y, z) => {
+  site ||= {
+    ...LAND.cave,
+    c: Math.cos(LAND.cave.yaw),
+    s: Math.sin(LAND.cave.yaw),
+    y: height(LAND.cave.x, LAND.cave.z) - 0.05,
+  };
+  return [site.x + x * site.c + z * site.s, site.y + y, site.z - x * site.s + z * site.c];
+};
 export const rockAt = (x, y, z) => {
   const o = 11.7,
     w = noise3(x * 0.5 + o, y * 0.5, z * 0.5) * 0.55,
-    bed = Math.abs(((((y * 1.55 + noise3(x * 0.35, y * 0.3, z * 0.35 + o) * 1.6) % 1) + 1) % 1) - 0.5) * 0.22;
+    bed = clamp(0.1 - relief(...world(x, y, z), 0.6) * 0.42, -0.15, 0.4); // the beds of the land run on through it (strata.js)
   const lump = (a, b) => {
       const h = Math.max(0.8 - Math.abs(a - b), 0) / 0.8;
       return Math.min(a, b) - h * h * 0.2;
@@ -18,8 +31,8 @@ export const rockAt = (x, y, z) => {
     g = noise3(x * 0.22 + 3, y * 0.3, z * 0.22) * 1.1;
   const body =
       lump(
-        lump(ell(x + w * 0.5, y - 0.45, z - 1.9, 3.3, 3.3, 3.7), ell(x + 3.7, y + 0.1, z - 1.7, 2.1, 1.7, 2.8)),
-        lump(ell(x - 3.6, y + 0.3, z - 2.6, 2.3, 1.4, 3.1), ell(x - 0.7, y - 0.9, z - 5.0, 3.7, 2.3, 2.9)),
+        lump(dome(x + w * 0.5, y - 0.45, z - 1.9, 3.3, 3.3, 3.7), dome(x + 3.7, y + 0.1, z - 1.7, 2.1, 1.7, 2.8)),
+        lump(dome(x - 3.6, y + 0.3, z - 2.6, 2.3, 1.4, 3.1), dome(x - 0.7, y - 0.9, z - 5.0, 3.7, 2.3, 2.9)),
       ) +
       w * 0.6 +
       g * (0.2 + 0.35 * clamp((Math.abs(x) - 1.6) / 1.8, 0, 1)) +
@@ -95,7 +108,8 @@ export function caveGeo(s, yaw, moon) {
           z = lo[2] + (k + Z / c) * s,
           cr = Math.abs(noise3(x * 0.9 + 8, y * 0.9, z * 0.9));
         pos.push(x, y, z);
-        aA.push(Math.exp(-cr * cr * 700), y * 0.3, 0, 0);
+        const w = world(x, y, z);
+        aA.push(Math.exp(-cr * cr * 700), rock(...w).tone, lie(...w), 0);
       }
   const quad = (a, b, c, d, f) => {
     if (Math.min(a, b, c, d) < 0) return;

@@ -39,7 +39,7 @@ import { makeFar } from './far.js';
 import { girth, treeGeos, treeMaterials, photograph, fallen, shapeOf, pack } from './trees.js';
 import { makeWater } from './water.js';
 import { caveGeo, caveSite } from './cave.js';
-import { makeRock, makeFalls, foot as ground0, onColumns } from './geology.js';
+import { makeRock, makeFalls, foot as ground0, onColumns, stoneOf, cobbles } from './geology.js';
 import { weave, neighbours } from './net.js';
 import {
   mushroomGeo,
@@ -834,7 +834,7 @@ async function grow() {
   const sf = new Field(scene, podMaterial(), [podGeo(true), podGeo(false)], 8, [16], 80),
     rf = new Field(
       scene,
-      soften(rockMaterial()),
+      soften(rockMaterial({ BEDS: '', LOOSE: '' }, { uFall: { value: new THREE.Vector4(9e3, 9e3, 0, 1) } })),
       [rockGeo(19), rockGeo(9), rockGeo(4), rockGeo(2)],
       [10, 30, 90, 200],
       [3.5, 12, 30],
@@ -905,7 +905,7 @@ async function grow() {
       cy: 0,
       big: clamp(sc * 1.6, 0.5, 2),
       tr: sc * 0.95,
-      a: [hueAt(x, z), r(), 0, 0],
+      a: [hueAt(x, z), r(), ...stoneOf(x, z, r)], // which bed it comes from, and whether it is lava
     });
     rocks.push(o);
     RG.add(x, z, o);
@@ -946,6 +946,19 @@ async function grow() {
         d = p.r * 1.12 + r() * 0.35;
       if (r() < 0.75) rock(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d, 0.07 + r() * r() * 0.26, true);
     }
+  for (const o of cobbles(r))
+    rf.add({
+      kind: 'rock',
+      pos: V(o.x, height(o.x, o.z) + o.s * 0.12, o.z),
+      scl: V(o.s * (1.05 + 0.35 * r()), o.s * (0.42 + 0.25 * r()), o.s * (0.75 + 0.2 * r())),
+      scale: o.s,
+      yaw: o.yaw,
+      tx: -0.3 - 0.25 * r(),
+      tz: (r() - 0.5) * 0.3,
+      rad: o.s * 1.5,
+      cy: 0,
+      a: [0.5, r(), ...stoneOf(o.x, o.z, r)],
+    });
   for (const p of LAND.stream) {
     if (r() > 0.1 + 6 * Math.max(0, p.fall)) continue;
     const n = (1 + r() * 3) | 0;
@@ -1041,7 +1054,7 @@ async function grow() {
   {
     const f = new Field(
       scene,
-      soften(rockMaterial()),
+      rock_.salt,
       [caveGeo(0.15, cave.yaw, U.uMoon.value), caveGeo(0.31, cave.yaw, U.uMoon.value)],
       [1, 1],
       [16],

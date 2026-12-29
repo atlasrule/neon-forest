@@ -2,7 +2,7 @@
 import { STRATA, strataMaps } from './strata.js';
 import * as THREE from 'three';
 import { mat, U } from './glsl.js';
-import { rng, lerp, clamp, sstep, MAP, HALF, GLADE, LITTER } from './world.js';
+import { rng, lerp, clamp, sstep, MAP, HALF, GLADE, LITTER, LAND } from './world.js';
 import { relief } from './lean.js';
 import { COSMOS } from './pods.js';
 import { noise3, sculpt } from './sculpt.js';
@@ -987,6 +987,13 @@ export function rockGeo(detail, seed = 3) {
 }
 // defs: BEDS for the bedrock (beds, joints and grain come from the same table the shape was cut with), LOOSE for a block of it that lies about, BASALT for columns.
 // aA: [how hidden, tone or which column, height in the pile of beds, moon kept away]
+const dykeAt = () => {
+  const d = LAND.dyke || { x: 9e3, z: 9e3, dx: 0, dz: 1, w: 1, len: 0 };
+  return {
+    uDyke: { value: new THREE.Vector4(d.x, d.z, d.dx, d.dz) },
+    uDyke2: { value: new THREE.Vector2(d.w, d.len) },
+  };
+};
 export const rockMaterial = (defs = {}, extra = {}) =>
   mat(
     /* glsl */ `
@@ -995,24 +1002,34 @@ export const rockMaterial = (defs = {}, extra = {}) =>
   varying float vB, vY;
 #endif
   void main(){
-    vec4 w=instanceMatrix*vec4(position,1.); vP=w.xyz; mat3 m=mat3(instanceMatrix); vN=normalize(m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])))); vI=iA; vC=aA.x; vM=1.-aA.w; vR=rip(w.xyz); gl_Position=projectionMatrix*viewMatrix*w;
+#ifdef ONE
+    vec4 w=vec4(position,1.); vN=normal; vI=vec4(.5,ONE,0.,0.);
+#else
+    vec4 w=instanceMatrix*vec4(position,1.); mat3 m=mat3(instanceMatrix); vN=normalize(m*(normal/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])))); vI=iA;
+#endif
+    vP=w.xyz; vC=aA.x; vM=1.-aA.w; vR=rip(w.xyz); gl_Position=projectionMatrix*viewMatrix*w;
 #if defined(BEDS) || defined(BASALT)
     vB=aA.y; vY=aA.z;
 #endif
 #ifdef LOOSE
-    vI=vec4(iA.x,iA.y,0.,0.); vY=iA.z+position.y*length(m[1])*.6;
+    vI=vec4(iA.x,iA.y,iA.w,0.); vY=iA.z+position.y*length(m[1])*.6;
 #endif
   }`,
     /* glsl */ `
   uniform sampler2D uRock, uSkin; varying vec3 vP, vN, vR; varying vec4 vI; varying float vC,vM;
 #if defined(BEDS) || defined(BASALT)
-  varying float vB, vY; uniform vec4 uFall;
+  varying float vB, vY; uniform vec4 uFall, uDyke; uniform vec2 uDyke2;
 #endif
-#ifdef BEDS
+#if defined(BEDS) || defined(DYKE)
   ${STRATA}
 #endif
   void main(){
     vec3 V=cameraPosition-vP; float L=length(V); V/=L; vec3 N=normalize(vN), w=pow(abs(N),vec3(5.)); w/=w.x+w.y+w.z; vec3 q=vP*.62+vI.y*3.; float k=2.1/(1.+L*.06), crack=0.;
+#ifdef LEDGE
+#define FOOT .22
+#else
+#define FOOT .9
+#endif
 #ifdef BEDS
     vec4 bd, kd; vec3 dj; strata(vP,vY,bd,kd,dj);
     float up=abs(N.y), side=1.-smoothstep(.45,.85,up), hard=smoothstep(.3,.6,kd.x);
@@ -1037,21 +1054,45 @@ export const rockMaterial = (defs = {}, extra = {}) =>
     vec4 a=texture2D(uRock,q.zy), b=texture2D(uRock,q.xz), d=texture2D(uRock,q.xy), t=a*w.x+b*w.y+d*w.z;
     vec3 M=normalize(N+(vec3(0.,a.g-.5,a.r-.5)*w.x+vec3(b.r-.5,0.,b.g-.5)*w.y+vec3(d.r-.5,d.g-.5,0.)*w.z)*k);
 #endif
-    float ground=textureLod(uHgt,wuv(vP.xz),0.).r, wet=1.-smoothstep(.10,.75,vP.y-uTide), ao=t.a*(1.-.6*vC)*mix(.35,1.,smoothstep(-.05,.30,vP.y-ground)); float n=texture2D(uNoise,vP.xz*.35+vP.y*.2).r, n2=texture2D(uNoise,vP.zx*1.3+vP.y).r;
+    vec4 gh=textureLod(uHgt,wuv(vP.xz),0.); float ground=gh.r, wet=1.-smoothstep(.10,.75,vP.y-uTide), ao=t.a*(1.-.6*vC)*mix(.35,1.,smoothstep(-.05,.30,vP.y-ground)); float n=texture2D(uNoise,vP.xz*.35+vP.y*.2).r, n2=texture2D(uNoise,vP.zx*1.3+vP.y).r;
     vec3 al=mix(vec3(.045,.044,.050),vec3(.165,.155,.155),smoothstep(.2,.9,t.b))*(.65+.7*n);
 #ifdef BEDS
     // sand is warm and pale, clay cold and dark; inside a bed thin layers take turns, and each block has weathered a little differently
-    al=mix(vec3(.040,.041,.047),vec3(.135,.113,.094),kd.y)*(.55+.9*lam)*(.62+.62*t.b)*(.80+.40*kd.w)*(.8+.4*n); al*=1.-.62*crack; ao*=1.-.30*crack;
+    al=mix(vec3(.040,.041,.047),vec3(.135,.113,.094),kd.y)*(.55+.9*lam)*(.62+.62*t.b)*(.80+.40*kd.w)*(.8+.4*n); 
+    // iron has wandered through the wet sand and stayed behind in rims, block by block, each a little further from the last
+    float rim=min(min(abs(dj.x),abs(dj.y)),abs(dj.z)*1.4)+(ts.b-.5)*.05+(n-.5)*.10, rust=hard*step(.72,fract(kd.w*7.3+kd.z*.31))*smoothstep(.02,.07,rim), rb=fract(log2(rim+.045)*3.1+kd.w*5.); al=mix(al,al*mix(vec3(1.22,1.,.80),vec3(1.02,.60,.40),smoothstep(.45,.72,rb)*(1.-smoothstep(.86,1.,rb))),rust*.8*(1.-smoothstep(16.,40.,L)));
+#ifndef LOOSE
+    // beside the dyke the sand is baked: brick red and splintered at the contact, bleached a step further away
+    vec2 fd2=vP.xz-uDyke.xy; float de=abs(fd2.x*uDyke.w-fd2.y*uDyke.z)-uDyke2.x*.5+(n-.5)*.7, dt=dot(fd2,uDyke.zw); if(de<5.&&dt<uDyke2.y+4.){ float in2=hard*(.6+.8*lam), hot=exp(-max(de,0.)*(2.1-1.1*in2)), pale=exp(-(de-1.7-.9*in2)*(de-1.7-.9*in2)*1.6)*in2; al=mix(al,al*mix(vec3(1.05,.70,.56),vec3(.62,.44,.40),smoothstep(.5,.7,t.b)*.7),sat(hot*1.1)*.85); al=mix(al,vec3(dot(al,vec3(.36,.38,.26)))*1.14,pale*.55); }
+#ifdef SALT
+    // salt: spray dries in the sand and pushes it apart grain by grain, into combs of small hollows. They keep above the waves and out of the clay
+    float sz=hard*smoothstep(.9,1.6,vP.y)*(1.-smoothstep(3.6,5.,vP.y))*side*smoothstep(.47,.60,texture2D(uNoise,vec2(run*.09+kd.z*.2,vP.y*.13)).r)*(1.-smoothstep(9.,20.,L)); if(sz>.02){ vec2 cb=comb(vec2(run,vP.y*1.25)*2.1,kd.z+9.); float pit=smoothstep(.012,.05,cb.x)*sz*(.5+.5*step(.25,cb.y)); al*=1.-.55*pit; ao*=1.-.45*pit; }
+    // and just over the tide a black band of lichen, as level as the water itself
+    float bl=smoothstep(.12,.35,vP.y-uTide+(n2-.5)*.2)*(1.-smoothstep(.7,1.25,vP.y-uTide+(n-.5)*.7)); al*=1.-.68*bl;
+#endif
+#endif
+    al*=1.-.62*crack; ao*=1.-.30*crack;
+#ifdef LOOSE
+    al=mix(al,vec3(.028,.030,.035)*(.7+.6*t.b)*(.8+.5*vI.y),vI.z);            // some of them are lava
+#endif
     // water comes out where a hard bed lies on a tight one and runs down from there; the spray keeps everything near the fall wet
     float spray=exp(-length(vP.xz-uFall.xy)*.34)*(1.-.5*smoothstep(uFall.z+2.,uFall.w,vP.y));
     float seep=smoothstep(.54,.70,texture2D(uNoise,vec2(run*.13,vP.y*.012+.3)).r+.10*n2)*side; wet=max(wet*.8,max(seep*.75,spray*.95)); al=mix(al,al*vec3(.55,.50,.50),smoothstep(.50,.62,texture2D(uNoise,vec2(run*.31+.4,vP.y*.02)).r)*side*.6);
     // moss sits on shelves and in the seams, grows up out of the earth, and what falls from the trees collects on top
-    float shelf=smoothstep(.35,.85,N.y+(tt.b-.5)*.4), foot=1.-smoothstep(.0,.9,vP.y-ground+(n2-.5)*.7), land=smoothstep(.4,1.6,vP.y-uTide);
-    float moss=(max(smoothstep(.34,.56,n+.15*n2+.16*spray+.10*seep)*shelf,max(foot*.85*smoothstep(.3,.6,n2+.2*n),crack*.5*smoothstep(.45,.6,n)))+.35*foot*shelf)*land*(1.-.35*wet); moss=min(moss,1.);
+    float shelf=smoothstep(.35,.85,N.y+(tt.b-.5)*.4), foot=1.-smoothstep(.0,FOOT,vP.y-ground+(n2-.5)*FOOT*.8), land=smoothstep(.4,1.6,vP.y-uTide);
+    float moss=(max(smoothstep(.34,.56,n+.15*n2+.16*spray+.10*seep)*shelf,max(foot*.85*smoothstep(.3,.6,n2+.2*n),crack*.5*smoothstep(.45,.6,n)))+.35*foot*shelf)*land*(1.-.35*wet);
+#ifdef LEDGE
+    moss*=.25+.95*smoothstep(.35,.95,gh.a+(n-.5)*.7+(n2-.5)*.25);     // out in the open it dries: bare stone there, green only where the ground keeps it damp
+#endif
+    moss=min(moss,1.);
 #elif defined(BASALT)
     // nearly black. It split a hand's breadth at a time as the cold went in: bands across every face, a seventh of its width, and now and then a joint right through
     float by=vP.y/.082+vB*31., bb=abs(fract(by)-.5), band=smoothstep(.36,.5,bb), upr=1.-smoothstep(.3,.7,abs(N.y)), fb=1.-smoothstep(5.,16.,L), tile=step(.5,texture2D(uNoise,vec2(floor(by)*.173,vB)).r);
     al=mix(al,vec3(.075,.076,.082),.68)*vec3(.40,.43,.50)*(.8+.5*vB)*(1.-(.20*band+.12*tile-.06)*upr*fb); float jy=vP.y*(.38+.4*vB)+vB*9., jd=abs(fract(jy)-.5), joint=smoothstep(.482,.497,jd)*upr*step(.35,fract(vB*17.3)); al*=1.-.6*joint; ao*=1.-.4*joint; M=normalize(M+vec3(0.,(fract(by)-.5)*.40*fb+(fract(jy)-.5)*.12,0.)*upr);
+#ifdef DYKE
+    // its columns lie across it: from the side you look at their ends
+    vec2 kq=vP.xz-uDyke.xy; float acr=smoothstep(.35,.7,abs(N.x*uDyke.w-N.z*uDyke.z)); vec2 cm=comb(vec2(dot(kq,uDyke.zw),vP.y),5.); float seam=(1.-smoothstep(.001+L*.0005,.009+L*.0010,cm.x+(t.g-.5)*.012))*acr*smoothstep(.44,.60,texture2D(uNoise,vec2(dot(kq,uDyke.zw)*.11,vP.y*.14)).r)*(1.-smoothstep(14.,34.,L)); al=vec3(.060,.062,.068)*(.62+.8*t.b)*(.7+.6*mix(.5,cm.y,acr*.6))*(1.-.6*seam); ao=t.a*(1.-.6*vC)*(1.-.5*seam); al=mix(al,al*vec3(1.5,1.12,.86),smoothstep(.55,.7,n2)*.6);
+#endif
     float moss=smoothstep(.50,.66,n+.15*n2)*smoothstep(.45,.9,N.y)*(1.-wet)*smoothstep(1.4,3.4,vP.y);
 #else
     float moss=smoothstep(.45,.62,n+.15*n2)*smoothstep(.05,.7,N.y)*(1.-wet);
@@ -1075,6 +1116,12 @@ export const rockMaterial = (defs = {}, extra = {}) =>
     c+=vR*(.03+.08*pow(1.-max(dot(M,V),0.),2.)); finish(mistR(c,vP),1.);
   }`,
     {},
-    { uRock: U.uRock, uSkin: U.uSkin, ...('BEDS' in defs ? strataMaps() : {}), ...extra },
+    {
+      uRock: U.uRock,
+      uSkin: U.uSkin,
+      ...('BEDS' in defs || 'DYKE' in defs ? strataMaps() : {}),
+      ...dykeAt(),
+      ...extra,
+    },
     defs,
   );

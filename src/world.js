@@ -927,6 +927,8 @@ export function makeGround(myc, COSMOS) {
     /* glsl */ `
     varying vec3 vP, vN;
     uniform sampler2D uMyc, uFloor, uFloorC, uSand, uSkin, uRock; uniform vec2 uCirc; uniform vec4 uPulse[3], uGlade;${relief ? LITTER + DELVE : ''}
+    // loose stones, lying apart or heaped up, as many as many says: [colour, height at this point], and which way it slopes
+    vec2 pebble(vec2 p,float many,out vec2 t){ vec2 c=floor(p), o=vec2(.5,0.); t=vec2(0.); for(int j=-1;j<2;j++) for(int i=-1;i<2;i++){ vec2 g=c+vec2(i,j), h=fract(sin(vec2(dot(g,vec2(127.1,311.7)),dot(g,vec2(269.5,183.3))))*43758.5453); float k=fract(h.x*17.3+h.y*5.7); if(k>many) continue; vec2 e=p-g-.5-(h-.5)*.9; float a=h.y*6.28; e=vec2(e.x*cos(a)+e.y*sin(a),(e.y*cos(a)-e.x*sin(a))*(1.2+.7*h.x)); float r=.20+.42*h.x*h.x, q=max(length(e),max(abs(e.x)*1.08,abs(e.x*.5+e.y*.86)*1.12))/r; if(q>1.) continue; float y=(1.-q*q*q)*r; if(y>o.y){ o=vec2(fract(k*31.7),y); t=normalize(e+1e-4)*q*q; t=vec2(t.x*cos(a)-t.y*sin(a),t.x*sin(a)+t.y*cos(a)); } } return o; }
     void main(){${relief ? '\n#ifdef REAL\n      gLow=1.;\n#endif' : ''}
       float u=-(shoreZ(vP.x)-vP.z);                 // metres inland
       vec3 V=cameraPosition-vP; float L=length(V); V/=L;
@@ -956,7 +958,11 @@ ${
       vec3 msc=vec3(.030,.048,.022)*(.35+1.7*fc.g*fc.b+.75*ms.b*(1.-fc.b))*(.7+.6*n2.b);
       vec3 falb=mix(lit,msc,mo); float mead=smoothstep(.12,.55,hg.g+(n2.r-.5)*.25); falb=mix(falb,mix(vec3(.009,.014,.008),vec3(.030,.052,.028),smoothstep(3.,15.,L))*(.45+.9*n2.b+.5*fc.g),mead*.86);   // under a meadow the earth is dark and green, and further off it stands in for the blades
       vec2 fm=mix(fn,(ms.rg-.5)*1.3+fn*.35,mo*(1.-fc.b)); float fao=mix(fl.a,1.,.10);
-      if(hg.g<-.01){ vec4 g1=texture2D(uRock,vP.xz*1.35+.2), g2=texture2D(uRock,rot(.9)*vP.xz*3.1); float stony=smoothstep(.30,.62,-hg.g*.95+(g2.b-.5)*.45+(n1.r-.5)*.5)*(1.-.55*mo); vec3 gr=mix(vec3(.040,.040,.044),vec3(.128,.108,.092),smoothstep(.2,.9,g1.b*.5+g2.b*.5))*(.6+.7*n2.r); falb=mix(falb,gr,stony*.9); fm=mix(fm,(g1.rg-.5)*1.1+(g2.rg-.5)*.9,stony); fao=mix(fao,g1.a*g2.a,stony); }
+      if(hg.g<-.01){ // what has crumbled off: grit first, then stones, more and larger towards the rock
+        float st=sat(-hg.g*1.15+(n1.r-.5)*.7+(n2.r-.5)*.25), near=1.-smoothstep(7.,16.,L); vec4 g2=texture2D(uRock,rot(.9)*vP.xz*3.1); vec2 t1,t2, a1=vec2(.5,0.), a2=a1;
+        if(near>.01&&st>.03){ a1=pebble(vP.xz*4.3+(n1.rb-.5)*.6,st*.75,t1); a2=pebble(vP.xz*11.+3.7,st*1.3,t2); if(a2.y*.45>a1.y){ a1=vec2(a2.x,a2.y*.45); t1=t2; } }
+        float on=smoothstep(0.,.05,a1.y)*near, grit=smoothstep(.25,.8,st+(g2.b-.5)*.5)*(1.-.6*mo); vec3 sc=mix(vec3(.036,.035,.038),vec3(.098,.083,.070),a1.x*a1.x)*(.6+.5*n2.r+.35*g2.b); sc=mix(sc,msc,mo*.6*smoothstep(.0,.2,a1.y));
+        falb=mix(falb,mix(vec3(.052,.043,.037),vec3(.085,.073,.062),g2.b)*(.6+.7*n2.r),grit*.8); falb=mix(falb,sc,on); fm=mix(mix(fm,(g2.rg-.5)*.7,grit),t1*.9+(g2.rg-.5)*.4,on); fao=mix(mix(fao,g2.a,grit)*(1.-.45*near*st*(1.-on)),.75+.5*a1.y,on); }
       // sand, combed by wind above and water below
 #ifdef LITE
       vec4 sd=vec4(.5,.5,.5,1.), sd2=vec4(.5,.5,.5,1.); if(forest<.996){ sd=texture2D(uSand,rot(.12)*vP.xz*vec2(.55,.72)+vec2(n1.r*.2,n2.r*.05)); sd2=texture2D(uSand,vP.zx*1.9); }

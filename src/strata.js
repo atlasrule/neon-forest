@@ -7,52 +7,16 @@
 //   blocks bounded by joints, with rounded edges ...... Paris et al. 2020, Modeling Rocky Scenery using Implicit Blocks
 //   what carries weight wears slowly ................... Bruthans et al. 2014, Sandstone landforms shaped by negative feedback
 import * as THREE from 'three';
-import { rng, clamp, lerp, noise2 } from './world.js';
+import { clamp, lerp, noise2, LAND } from './world.js';
+import { beds, which, LOW, STEP, lieIn, firm } from './pile.js';
 
 const hash = (a, b = 0, c = 0) => {
   const s = Math.sin(a * 127.1 + b * 311.7 + c * 74.7 + 11.7) * 43758.5453;
   return s - Math.floor(s);
 };
 
-// ================= the pile of beds =================
-// thick hard sandstones and packets of thin soft shales take turns, as a river and its flood plain once did
-const LOW = -14,
-  HIGH = 34,
-  STEP = 0.02,
-  beds = [],
-  which = new Int16Array(Math.ceil((HIGH - LOW) / STEP));
-{
-  const r = rng(90210);
-  let y = LOW;
-  while (y < HIGH) {
-    const sand = !beds.length || beds[beds.length - 1].hard < 0.5,
-      n = sand ? 1 + ((r() * 2.6) | 0) : 1 + ((r() * 3) | 0);
-    for (let i = 0; i < n && y < HIGH; i++) {
-      const t = sand ? 0.55 + 1.15 * r() * r() + 0.2 * r() : 0.13 + 0.26 * r();
-      beds.push({
-        y,
-        t,
-        hard: sand ? 0.66 + 0.34 * r() : 0.08 + 0.34 * r(),
-        tone: sand ? 0.55 + 0.45 * r() : 0.4 * r(),
-        gap: clamp(t * (0.8 + 0.4 * r()), 0.34, 1.5), // from joint to joint
-        o: r() * 9,
-      });
-      y += t;
-    }
-  }
-  for (let i = 0, b = 0; i < which.length; i++) {
-    while (b < beds.length - 1 && beds[b + 1].y <= LOW + i * STEP) b++;
-    which[i] = b;
-  }
-}
-// the beds lie nearly level, bent a little, and along two old faults one side has slipped
-export const lie = (x, y, z) =>
-  y +
-  0.05 * x -
-  0.035 * z +
-  noise2(x * 0.018 + 7, z * 0.018) * 2.2 +
-  (x * 0.83 + z * 0.56 + noise2(z * 0.05, 4) * 3 > 58 ? 0.85 : 0) -
-  (x * 0.91 - z * 0.41 + noise2(z * 0.05, 9) * 3 < -78 ? 0.6 : 0);
+// height in the pile of beds
+export const lie = (x, y, z) => lieIn(LAND.story, x, y, z) + noise2(x * 0.05 + 7, z * 0.05) * 0.25;
 // the two directions the whole land is jointed in
 const JA = 0.47,
   JB = JA + 1.46,
@@ -75,6 +39,40 @@ const cell = (v, gap, s) => {
   if (u > b) return [k + 1, Math.min(u - b, at(k + 2) - u) * gap];
   return [k, Math.min(u - a, b - u) * gap];
 };
+// how far beside the dyke, and how far along it; and how much its heat has done to the rock here: 1 at the contact, gone after two metres
+export const beside = (x, z) => {
+  const d = LAND.dyke;
+  return d ? [(x - d.x) * d.dz - (z - d.z) * d.dx, (x - d.x) * d.dx + (z - d.z) * d.dz] : [99, 0];
+};
+export const baked = (x, z) => {
+  const [e, t] = beside(x, z);
+  if (Math.abs(e) > 4 || t > LAND.dyke.len + 3) return 0;
+  return Math.exp(-(Math.max(0, Math.abs(e) - LAND.dyke.w / 2) ** 2) / 1.6);
+};
+// lava in a crack cools from its two walls, so its columns lie across it, like stacked wood. Seen from the side: [metres to the nearest seam, which one]
+export const comb = (u, v, s) => {
+  const S = 0.21,
+    y = v / (S * 0.866),
+    j0 = Math.round(y);
+  let a = 9,
+    b = 9,
+    id = 0;
+  for (let j = j0 - 1; j <= j0 + 1; j++) {
+    const x = u / S - (j & 1) * 0.5,
+      i0 = Math.round(x);
+    for (let i = i0 - 1; i <= i0 + 1; i++) {
+      const p = die(i * 17 + j * 59, s),
+        q = die(i * 31 + j * 23, s + 3),
+        d = Math.hypot(x - i - (p - 0.5) * 0.55, (y - j - (q - 0.5) * 0.55) * 0.866);
+      if (d < a) {
+        b = a;
+        a = d;
+        id = p;
+      } else if (d < b) b = d;
+    }
+  }
+  return [((b - a) * S) / 2, id];
+};
 // what rock is here: which bed, how hard, how far to its planes and joints. The answer is reused: read it before you ask again
 export function rock(x, y, z) {
   const Y = lie(x, y, z),
@@ -87,9 +85,10 @@ export function rock(x, y, z) {
     [ka, da] = cell(x * ca + z * sa + wob, b.gap, i),
     [kb, db] = cell(x * cb + z * sb + b.o + wob, b.gap * 1.25, i + 500);
   O.i = i;
+  O.bake = baked(x, z);
   O.t = b.t;
   O.f = Y - b.y;
-  O.hard = b.hard;
+  O.hard = b.hard + (0.94 - b.hard) * O.bake; // what the lava has baked is as hard as brick
   O.tone = b.tone;
   O.da = da;
   O.db = db;
@@ -139,6 +138,7 @@ export const STRATA = /* glsl */ `
   vec2 joint(float v,float gap,float s){ float u=v/gap,k=floor(u),a=k+.5*die(k,s)-.25,b=k+1.+.5*die(k+1.,s)-.25;
     if(u<a) return vec2(k-1.,min(a-u,u-(k-1.+.5*die(k-1.,s)-.25))*gap); if(u>b) return vec2(k+1.,min(u-b,k+2.+.5*die(k+2.,s)-.25-u)*gap); return vec2(k,min(u-a,b-u)*gap); }
   const vec2 J1=vec2(${g(ca)},${g(sa)}), J2=vec2(${g(cb)},${g(sb)});
+  vec2 comb(vec2 p,float s){ const float S=.21; float y=p.y/(S*.866), j0=floor(y+.5), a=9., b=9., id=0.; for(float j=j0-1.;j<=j0+1.;j++){ float x=p.x/S-mod(j,2.)*.5, i0=floor(x+.5); for(float i=i0-1.;i<=i0+1.;i++){ float q=die(i*17.+j*59.,s), r=die(i*31.+j*23.,s+3.), d=length(vec2(x-i-(q-.5)*.55,(y-j-(r-.5)*.55)*.866)); if(d<a){ b=a; a=d; id=q; } else if(d<b) b=d; } } return vec2((b-a)*S*.5,id); }
   // Y: height in the pile of beds. bed: [foot, thickness, gap, shift], kind: [hard, tone, number, chance of this block], d: metres to the joints of either set and to the bed's planes
   void strata(vec3 p,float Y,out vec4 bed,out vec4 kind,out vec3 d){ int i=clamp(int((Y-(${g(LOW)}))/${g(STEP)}),0,${which.length - 1}); bed=texelFetch(uBeds,ivec2(i,0),0); kind=texelFetch(uBeds,ivec2(i,1),0);
     float w=.12*sin(p.x*.9+p.z*.5+kind.z)+.05*sin(p.x*2.3-p.z*1.7+kind.z*3.)+.03*sin(p.y*5.1+kind.z); vec2 a=joint(dot(p.xz,J1)+w,bed.z,kind.z), b=joint(dot(p.xz,J2)+bed.w+w,bed.z*1.25,kind.z+500.); kind.w=die(a.x*7.+b.x*13.,kind.z); d=vec3(a.y,b.y,min(Y-bed.x,bed.x+bed.y-Y)); }
@@ -323,4 +323,4 @@ export function weather({ box, s, whole, attack, keep, steps = 160, hold = 0.55,
   };
   return { f, m, nx, ny, nz, fallen: fallen * s * s * s };
 }
-export { beds };
+export { beds, firm };
