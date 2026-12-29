@@ -278,6 +278,7 @@ const CSS = `
 #mods header output{flex:1;font-size:13px}
 #mods .all{flex:1;overflow-y:auto;padding:0 16px 16px;overscroll-behavior:contain}
 #mods h2{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#7fd9d0;margin:18px 0 6px}
+#mods h2:lang(ar),#mods h2:lang(hi),#mods h2:lang(bn){letter-spacing:0}
 #mods .mod{display:grid;grid-template-columns:1fr auto 28px;align-items:center;gap:2px 8px;min-height:30px}
 #mods .mod.off{opacity:.4}
 #mods .mod small{color:#8ea2bf}
@@ -289,7 +290,7 @@ const CSS = `
 #mods button.x:disabled{visibility:hidden}
 #mods button.sel{background:#5ff2e2;border-color:#5ff2e2;color:#021316}
 #mods .row,#mods .set{display:flex;flex-wrap:wrap;gap:6px;opacity:1;margin:6px 0}
-#mods .set>:first-child{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mods .set>:first-child{flex:1;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #mods input.txt,#mods textarea{flex:1;min-width:0;min-height:32px;padding:6px 10px;border-radius:8px;border:1px solid #33415a;background:#060c1c;color:inherit;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;-webkit-user-select:text;user-select:text}
 #mods textarea{width:100%;flex:none;height:76px;resize:vertical}
 #mods .say{min-height:1.4em;margin:4px 0;color:#ffc86b;max-width:none}
@@ -300,6 +301,19 @@ const el = (tag, o = {}, ...kids) => {
   e.append(...kids);
   return e;
 };
+
+// the menu in the visitor's language (mods.words.js); what is not known there stays English. n: the name that goes where {} stands
+let WORDS = null;
+export async function speak() {
+  const lang = window.words?.lang;
+  if (!lang || lang === 'en') return;
+  try {
+    const { K, L } = await import('./mods.words.js'),
+      own = L[lang]?.split('|');
+    if (own) WORDS = new Map(K.map((k, i) => [k, own[i]]));
+  } catch {} // then it is an English menu, but a menu
+}
+const t = (s, n) => (WORDS?.get(s) ?? s).replace('{}', () => n);
 
 export class Mods {
   // g: what the lines above turn · free: lets go of the mouse and of all that is held · back: takes the mouse again · can: whether you are walking here
@@ -353,16 +367,17 @@ export class Mods {
   // what only a new start can change. The address would win again, so there it goes
   apply() {
     if (!this.save())
-      return this.tell('This browser does not let the page remember anything, so it cannot be applied.');
+      return this.tell(t('This browser does not let the page remember anything, so it cannot be applied.'));
     const u = new URL(location.href);
     for (const m of MODS) if (m.reload) u.searchParams.delete(m.id);
     u.href === location.href ? location.reload() : location.replace(u);
   }
   // ---------- your own presets ----------
   fits(name, but) {
-    if (!name) return this.tell('Give it a name first.');
-    if (Object.hasOwn(SETS, name)) return this.tell(`${name} comes with the game. Choose another name.`);
-    if (but && this.sets.some((s) => s !== but && s[0] === name)) return this.tell(`There already is a ${name}.`);
+    if (!name) return this.tell(t('Give it a name first.'));
+    if (Object.keys(SETS).some((n) => name === n || name === t(n)))
+      return this.tell(t('{} comes with the game. Choose another name.', name));
+    if (but && this.sets.some((s) => s !== but && s[0] === name)) return this.tell(t('There already is a {}.', name));
     return true;
   }
   keep(name, v) {
@@ -370,36 +385,36 @@ export class Mods {
     const s = this.sets.find(([n]) => n === name);
     if (s) s[1] = v;
     else this.sets.push([name, v]);
-    this.kept(`Saved as ${name}.`);
+    this.kept(t('Saved as {}.', name));
     return true;
   }
-  kept(t) {
+  kept(line) {
     this.list();
     this.draw();
-    this.tell(this.save() ? t : 'This browser does not let the page remember anything: it lasts for this visit.');
+    this.tell(this.save() ? line : t('This browser does not let the page remember anything: it lasts for this visit.'));
   }
   copy() {
-    const t = JSON.stringify({ name: this.which() || 'My look', values: this.now }, null, 1);
-    this.text.value = t;
+    const all = JSON.stringify({ name: this.which() || t('My look'), values: this.now }, null, 1);
+    this.text.value = all;
     const no = () => {
       this.text.select();
-      this.tell('Copy the text above.');
+      this.tell(t('Copy the text above.'));
     };
-    navigator.clipboard ? navigator.clipboard.writeText(t).then(() => this.tell('Copied.'), no) : no();
+    navigator.clipboard ? navigator.clipboard.writeText(all).then(() => this.tell(t('Copied.')), no) : no();
   }
   paste() {
     let o;
     try {
       o = JSON.parse(this.text.value);
     } catch {
-      return this.tell('That is not a preset: the text cannot be read as JSON.');
+      return this.tell(t('That is not a preset: the text cannot be read as JSON.'));
     }
     const v = clean(o?.values);
-    if (!Object.keys(v).length) return this.tell('That is not a preset: nothing in it is known here.');
+    if (!Object.keys(v).length) return this.tell(t('That is not a preset: nothing in it is known here.'));
     this.take('', v);
     const n = named(o.name);
     if (n && !Object.hasOwn(SETS, n)) this.name.value = n;
-    this.tell('In use. Save it to keep it.');
+    this.tell(t('In use. Save it to keep it.'));
   }
   which() {
     const same = (v, but = []) => MODS.every(({ id }) => but.includes(id) || this.now[id] === (v[id] ?? DEF[id]));
@@ -415,21 +430,26 @@ export class Mods {
     css.replaceSync(CSS);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
     const all = el('div', { className: 'all' }),
-      hold = el('button', { textContent: 'Hold to compare', title: 'Shows the default settings while held' });
+      hold = el('button', { textContent: t('Hold to compare'), title: t('Shows the default settings while held') });
     this.rows = MODS.map((m) => this.row(m));
     this.builtin = el('div', { className: 'row' });
     for (const [n, v] of Object.entries(SETS)) {
-      const b = el('button', { textContent: n, onclick: () => this.take(n, v) });
+      const b = el('button', { textContent: t(n), onclick: () => this.take(n, v) });
       b.dataset.set = n;
       this.builtin.append(b);
     }
     this.own = el('div');
-    this.name = el('input', { className: 'txt', placeholder: 'Name', maxLength: 40, ariaLabel: 'Name of the preset' });
-    this.text = el('textarea', { maxLength: 20000, spellcheck: false, ariaLabel: 'Preset as JSON' });
-    this.text.placeholder = 'Paste a preset here';
+    this.name = el('input', {
+      className: 'txt',
+      placeholder: t('Name'),
+      maxLength: 40,
+      ariaLabel: t('Name of the preset'),
+    });
+    this.text = el('textarea', { maxLength: 20000, spellcheck: false, ariaLabel: t('Preset as JSON') });
+    this.text.placeholder = t('Paste a preset here');
     this.line = el('p', { className: 'say', role: 'status' });
     all.append(
-      el('h2', { textContent: 'Presets' }),
+      el('h2', { textContent: t('Presets') }),
       this.builtin,
       this.own,
       el(
@@ -437,7 +457,7 @@ export class Mods {
         { className: 'row' },
         this.name,
         el('button', {
-          textContent: 'Save',
+          textContent: t('Save'),
           onclick: () => this.keep(named(this.name.value), { ...this.now }) && (this.name.value = ''),
         }),
       ),
@@ -445,31 +465,36 @@ export class Mods {
       el(
         'div',
         { className: 'row' },
-        el('button', { textContent: 'Copy as JSON', onclick: () => this.copy() }),
-        el('button', { textContent: 'Use pasted', onclick: () => this.paste() }),
+        el('button', { textContent: t('Copy as JSON'), onclick: () => this.copy() }),
+        el('button', { textContent: t('Use pasted'), onclick: () => this.paste() }),
       ),
       this.line,
     );
     for (const p of PARTS)
-      all.append(el('h2', { textContent: p }), ...this.rows.filter((r) => r.m.part === p).map((r) => r.e));
-    this.needs = el('button', { textContent: 'Apply (reloads the page)', onclick: () => this.apply() });
-    this.rate = el('output');
+      all.append(el('h2', { textContent: t(p) }), ...this.rows.filter((r) => r.m.part === p).map((r) => r.e));
+    this.needs = el('button', { textContent: t('Apply (reloads the page)'), onclick: () => this.apply() });
+    this.rate = el('output', { dir: 'ltr' });
     this.e = el(
       'aside',
-      { id: 'mods', lang: 'en', ariaLabel: 'Mods' },
+      { id: 'mods', ariaLabel: t('Mods') },
       el(
         'header',
         {},
-        el('b', { textContent: 'Mods' }),
+        el('b', { textContent: t('Mods') }),
         this.rate,
-        el('button', { className: 'x', textContent: '✕', title: 'Close (O)', onclick: () => this.toggle(false) }),
+        el('button', {
+          className: 'x',
+          textContent: '✕',
+          title: t('Close') + ' (O)',
+          onclick: () => this.toggle(false),
+        }),
       ),
       all,
       el(
         'footer',
         {},
         this.needs,
-        el('button', { textContent: 'Reset all', onclick: () => this.take('Default', {}) }),
+        el('button', { textContent: t('Reset all'), onclick: () => this.take('Default', {}) }),
         hold,
       ),
     );
@@ -481,7 +506,8 @@ export class Mods {
     hold.onkeydown = (e) => /Space|Enter/.test(e.code) && this.compare(true);
     hold.onkeyup = () => this.compare(false);
     addEventListener('blur', () => this.compare(false));
-    this.button = el('button', { id: 'mod-on', textContent: 'Mods (O)', onclick: () => this.toggle(true) });
+    this.button = el('button', { id: 'mod-on', textContent: t('Mods') + ' (O)', onclick: () => this.toggle(true) });
+    if (!WORDS) this.e.lang = 'en'; // or Turkish capitals would get into English headings
     document.body.append(this.e, this.button);
     this.list();
     this.draw();
@@ -489,18 +515,26 @@ export class Mods {
   row(m) {
     const from = said[m.id] !== undefined,
       id = 'mod-' + m.id,
-      name = el('label', { htmlFor: id, textContent: m.label }),
-      out = el('output'),
+      name = el('label', { htmlFor: id, textContent: t(m.label) }),
+      out = el('output', { dir: m.range ? 'ltr' : '' }),
       to = (v) => this.set({ [m.id]: v }),
-      back = el('button', { className: 'x', textContent: '↺', title: 'Reset ' + m.label, onclick: () => to(m.def) }),
+      back = el('button', {
+        className: 'x',
+        textContent: '↺',
+        title: t('Reset {}', t(m.label)),
+        onclick: () => to(m.def),
+      }),
       e = el('div', { className: 'mod' }, name),
       i = el('input', { id, type: m.range ? 'range' : 'checkbox' });
     back.ariaLabel = back.title;
     if (from)
       name.append(
-        el('small', { textContent: ' · from the address', title: 'The address wins each time the page opens' }),
+        el('small', {
+          textContent: ' · ' + t('from the address'),
+          title: t('The address wins each time the page opens'),
+        }),
       );
-    if (m.reload) name.append(el('small', { textContent: ' · needs reload' }));
+    if (m.reload) name.append(el('small', { textContent: ' · ' + t('needs reload') }));
     if (m.range) {
       [i.min, i.max, i.step] = m.range;
       i.oninput = () => to(+i.value);
@@ -518,7 +552,7 @@ export class Mods {
         idle = m.needs && (m.needs[0] === '!' ? a[m.needs.slice(1)] : !a[m.needs]);
       if (m.range) i.value = v;
       else i.checked = v;
-      out.textContent = m.range ? m.say(v) : v ? 'on' : 'off';
+      out.textContent = m.range ? m.say(v) : t(v ? 'on' : 'off');
       back.disabled = v === m.def;
       i.disabled = !!idle;
       e.classList.toggle('off', !!idle);
@@ -537,29 +571,29 @@ export class Mods {
           { className: 'set' },
           use,
           el('button', {
-            textContent: 'Rename',
-            title: 'Gives it the name written below',
+            textContent: t('Rename'),
+            title: t('Gives it the name written below'),
             onclick: () => {
               const n = named(this.name.value);
               if (!this.fits(n, s)) return this.name.focus();
               s[0] = n;
               this.name.value = '';
-              this.kept(`Now called ${n}.`);
+              this.kept(t('Now called {}.', n));
             },
           }),
           el('button', {
-            textContent: 'Delete',
+            textContent: t('Delete'),
             onclick: () => {
               this.sets.splice(this.sets.indexOf(s), 1);
-              this.kept(`${s[0]} is gone.`);
+              this.kept(t('{} is gone.', s[0]));
             },
           }),
         );
       }),
     );
   }
-  tell(t) {
-    this.line.textContent = t;
+  tell(line) {
+    this.line.textContent = line;
   }
   // ---------- coming and going ----------
   show(on) {

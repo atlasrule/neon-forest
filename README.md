@@ -32,7 +32,7 @@ You need [Node.js](https://nodejs.org). There is nothing else to install and no 
 - Sharper or faster: add `?scale=1.2` or `?scale=0.8` to the address.
 
 ## On the internet
-The page's words are in `src/lang.js` in eleven languages; the browser's own language list decides, `?lang=ar` tries one. The English sentence in `index.html` or the code is the key: change one there and in `lang.js` together.
+The page's words are in `src/lang.js` in eleven languages; the browser's own language list decides, `?lang=ar` tries one. The English sentence in `index.html` or the code is the key: change one there and in `lang.js` together. The Mods menu (`?real=1`) has its own list, `src/mods.words.js`.
 
 The original stands at https://forest.berkaylabs.com. To put up your own, copy `deploy.conf.example` to `deploy.conf`, name your server there and run `./deploy.sh`. It builds a container on that server: visitor → your proxy or tunnel → nginx (`docker/forest.nginx.example`, limits per visitor) → container. Only the page, `src`, `vendor` and `bake` go in. The container is read-only, without root or privileges, and has no network at all: it answers through one socket in `/run/neonforest` (install `docker/run-neonforest.mount` first), so even someone who broke into it could not reach the server's other services, its network or the internet.
 

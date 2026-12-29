@@ -68,7 +68,7 @@ import { Fx, PX } from './fx.js';
 import { Sound, DEG_HUE, degOf } from './audio.js';
 import { Night } from './night.js';
 import { Post } from './post.js';
-import { Mods, PLAIN, put } from './mods.js';
+import { Mods, PLAIN, put, speak } from './mods.js';
 import { Perf } from './perf.js';
 import { dress, lite } from './glsl.js';
 import { Trial } from './trial.js';
@@ -1136,7 +1136,10 @@ async function grow() {
     post = new Post(renderer);
     const g = { U, NIGHT, post, size: sized };
     if (benching) put(g, PLAIN);
-    else mods = new Mods(g, { free: letGo, back: lockUp, can: () => desk && !renderer.xr.isPresenting });
+    else {
+      await speak();
+      mods = new Mods(g, { free: letGo, back: lockUp, can: () => desk && !renderer.xr.isPresenting });
+    }
     post.warm(scene, camera);
   } else renderer.compile(scene, camera);
 }
