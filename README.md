@@ -82,11 +82,22 @@ The land you can walk is a half circle about 400 m wide along the shore and 200 
 
 Nothing in this place is put down by hand. Rain carves the land and finds its own way to the sea; the wood grows for 72 years on what that leaves (light, water, wind, age); mushrooms come up where the threads between trees and dead wood cross wet, shaded ground. Follow a stream from either end: it passes willow marsh, dark conifers and a grove of great mushrooms. Touch a mushroom and the word travels through the net to its neighbours, at walking pace. Somewhere there is a tree you can stand inside, a small cave the sea has worked out of the headland, rock pools with anemones that fold when a finger comes near, and one clearing that glows only for those who keep still for a while.
 
+The rock has a history: beds of sand and clay, lifted and cracked by faults, a dyke of lava that ran out over the shore, canyons cut down through all of it. And the living things tell you about it, as they do outside:
+
+- **Rain draws.** Where it is dry, plants stand in bands across the slope, in mazes and in tufts, because they share what runs downhill.
+- **A line of green** in dry ground is a dyke or a fault under your feet that holds the water back.
+- **Two kinds of fungus.** Trees of two kinds shield their own seedlings with it and end in pure stands. The other three do better under strangers, and stay mixed.
+- **Ghost plants**, white and without a leaf, live off that fungus, so they stand only in the darkest of those stands.
+- **Foxfire** glows in fallen wood that is damp and neither too young nor too old.
+- **Glow-worms** hang their threads under damp roofs of rock, longer where the air is still, and go dark when a hand comes near.
+- **Fireflies**, six in ten of them, beat together in a wave, then all go dark.
+- **Lichens** on the shore stand by height: black, orange, grey. Orange again on top, where birds would sit.
+
 Keep still, hands too: after a few seconds fireflies drift nearer, mushrooms begin to glow, and at the water's edge fish come to your feet. A firefly may land on a quiet hand. Quick movements send them off.
 The forest floor has roots, twigs, cones and seedling ferns, and in flat damp hollows rain water that mirrors the sky. Sand is a mirror too, just after a wave. Grass and ferns stay bent where you passed. Footprints glow in the wood; in sand they last until a wave reaches them.
 
 ## Files
-`swim.js` floating, diving and what is under water · `birds.js` the birds · `land.js` rain, the stream, the path, pools and cave site · `water.js` stream, rock pools and who lives in them · `cave.js` the sea cave · `net.js` the mycelium net · `ecology.js` where everything grows: water, wind, seeds and competition for light · `night.js` the mist (the moon stands still) · `touch.js` trodden plants, footprints, stillness, haptics · `glsl.js` shared light, mist, colour, night vision · `bakery.js` surfaces baked at load · `sculpt.js` grown wood · `fractal.js` detail that never runs out up close · `far.js` hills, moonbeams · `world.js` land, surf, mycelium, baked skylight · `trees.js` · `flora.js` fungi, ferns, grass · `pods.js` · `sky.js` · `sea.js` · `gnomes.js` · `fx.js` · `audio.js` · `trip.js` the mushroom that lets you see · `post.js` the camera of `?real=1` · `mods.js` its menu and everything it can turn · `main.js` interaction and loop
+`swim.js` floating, diving and what is under water · `birds.js` the birds · `land.js` rain, the stream, the path, pools and cave site · `water.js` stream, rock pools and who lives in them · `cave.js` the sea cave · `net.js` the mycelium net · `ecology.js` where everything grows: water, wind, seeds and competition for light · `life.js` rain bands, ghost plants, glow-worms · `pile.js` `strata.js` the beds and what happened to them · `geology.js` `quarry.js` every rock face, shaped in spare cores · `herd.js` one drawing order for a whole kind, and what hills hide · `night.js` the mist (the moon stands still) · `touch.js` trodden plants, footprints, stillness, haptics · `glsl.js` shared light, mist, colour, night vision · `bakery.js` surfaces baked at load · `sculpt.js` grown wood · `fractal.js` detail that never runs out up close · `far.js` hills, moonbeams · `world.js` land, surf, mycelium, baked skylight · `trees.js` · `flora.js` fungi, ferns, grass · `pods.js` · `sky.js` · `sea.js` · `gnomes.js` · `fx.js` · `audio.js` · `trip.js` the mushroom that lets you see · `post.js` the camera of `?real=1` · `mods.js` its menu and everything it can turn · `main.js` interaction and loop
 
 ## Baked light
 

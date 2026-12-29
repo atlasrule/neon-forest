@@ -71,7 +71,8 @@ if NEON:
 # the ground, and invisible copies of it that only catch light
 n = W['hn']; h = arr(W['h']).reshape(n, n); st = 3; H = h[st // 2::st, st // 2::st]; k = H.shape[0]; g = ((np.arange(k) * st + st // 2 + .5) / n - .5) * MAP; X, Z = np.meshgrid(g, g)
 a = (np.arange(k - 1)[:, None] * k + np.arange(k - 1)[None, :]).ravel(); quads = np.stack([a, a + k, a + 1, a + 1, a + k, a + k + 1], 1)
-G = arr(W['grass']).reshape(n, n); GS = G[st // 2::st, st // 2::st]; WS = arr(W['wet']).reshape(n, n)[st // 2::st, st // 2::st]
+G = arr(W['grass']).reshape(n, n); GS = np.maximum(G[st // 2::st, st // 2::st], 0);   # below 0 it means stones, and there is no grass
+WS = arr(W['wet']).reshape(n, n)[st // 2::st, st // 2::st]
 def land(name, up, mat): return mesh(name, np.stack([X.ravel(), np.maximum(H, -3).ravel() + (up if np.isscalar(up) else up.ravel()), Z.ravel()], 1), quads, [mat])
 def link(m): o = bpy.data.objects.new(m.name, m); sc.collection.objects.link(o); return o
 def colours(m, c): a = m.color_attributes.new(name='c', type='FLOAT_COLOR', domain='POINT'); a.data.foreach_set('color', np.concatenate([c, np.ones((len(c), 1))], 1).astype(np.float32).ravel())
