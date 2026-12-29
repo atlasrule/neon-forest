@@ -456,7 +456,7 @@ export class Mods {
     this.rate = el('output');
     this.e = el(
       'aside',
-      { id: 'mods', ariaLabel: 'Mods' },
+      { id: 'mods', lang: 'en', ariaLabel: 'Mods' },
       el(
         'header',
         {},
