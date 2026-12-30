@@ -3,7 +3,8 @@ import { STRATA, strataMaps } from './strata.js';
 import { CAP } from './pile.js';
 import * as THREE from '../vendor/three.module.js';
 import { mat, U } from './glsl.js';
-import { rng, lerp, clamp, sstep, MAP, HALF, GLADE, LITTER, LAND } from './world.js';
+import { metreInView, Ring } from './herd.js';
+import { rng, lerp, clamp, sstep, MAP, HALF, GLADE, LITTER, LAND, noiseAt, seaward } from './world.js';
 import { relief } from './lean.js';
 import { COSMOS } from './pods.js';
 import { noise3, sculpt } from './sculpt.js';
@@ -534,6 +535,7 @@ export function makeLitter(count) {
   );
   m.frustumCulled = false;
   m.renderOrder = 2;
+  m.userData.ring = new Ring(g, 5.5, 0.35, (x, z) => seaward(x, z) < -8.8);
   return m;
 }
 
@@ -722,12 +724,24 @@ export function makeFloor(scene) {
     m.frustumCulled = false;
     m.renderOrder = 2;
     scene.add(m);
-    return { g, n };
+    // the same rule as `grow` in the shader, a little more generous
+    const grows = [
+        (x, z) => sstep(0.4, 0.58, noiseAt(x * 0.09, z * 0.09) + 0.03),
+        (x, z) => sstep(0.5, 0.6, noiseAt(x * 0.09 + 0.31, z * 0.09 + 0.31) + 0.03),
+        (x, z) => sstep(0.46, 0.6, noiseAt(x * 0.09 + 0.62, z * 0.09 + 0.62) * 0.6 + 0.35),
+      ][k],
+      ring = new Ring(
+        g,
+        [6, 5.5, 7][k],
+        [1.1, 0.45, 0.8][k],
+        (x, z, rare) => seaward(x, z) < -9.8 && rare <= 1.02 * grows(x, z),
+      );
+    return { m, ring, n };
   });
   return {
     L,
-    set(k) {
-      for (const l of L) l.g.instanceCount = Math.round(l.n * k);
+    update(h, f, k) {
+      for (const l of L) l.ring.update(h, f, Math.round(l.n * k));
     },
   };
 }
@@ -921,6 +935,7 @@ export class Grass {
           d = Math.hypot(dx, dz);
         if (d > GR) continue;
         if (flat && d > 1.6 && dx * fx + dz * fz < d * 0.4 - 0.75) continue;
+        if (d > 1.6 && !metreInView(u, w, x, z)) continue;
         const near = (d - 0.72) / gd,
           t = T[near < 2.9 ? 0 : near < 7.3 ? 1 : 2];
         if (t.n >= t.cap) continue;

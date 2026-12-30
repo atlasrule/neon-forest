@@ -3,7 +3,7 @@
 // Nothing here is placed by hand: where each of them lies, the land decides (land.js), and how it looks, the weather.
 import * as THREE from '../vendor/three.module.js';
 import { noise3 } from './sculpt.js';
-import { hidden } from './herd.js';
+import { hidden, boxInView, stand } from './herd.js';
 import { mat, soften } from './glsl.js';
 import { rockMaterial } from './flora.js';
 import { roofs } from './life.js';
@@ -76,6 +76,13 @@ class Quarry {
         e += g.index.count;
         return run;
       });
+      it.box = new THREE.Box3();
+      for (const g of it.geos) {
+        g.computeBoundingBox();
+        it.box.union(g.boundingBox);
+      }
+      it.box.translate(it.pos);
+      stand(it.geos[2], it.pos.x, it.pos.z);
       it.shape = it.geos[2]; // what tools/export.cjs takes along
       it.geos = null;
       it.mat = new THREE.Matrix4().setPosition(it.pos);
@@ -150,6 +157,7 @@ class Quarry {
         it.lod = q;
         it.mix = 0.001;
       }
+      if (!boxInView(it.box, 0.4)) continue;
       if (it.mix < 1) {
         put(it, k, it.from, -it.mix);
         put(it, k, it.lod, it.mix);

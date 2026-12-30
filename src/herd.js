@@ -19,14 +19,92 @@ const pose = (mesh, most, many) =>
     frustumCulled: false,
   });
 
+// ================= what the eyes take in =================
+// The four sides of the view, wide enough for both eyes. Everything is asked against these before it is drawn; `slack` is how far a thing may lean, sway or breathe out of its place
+const SIDES = Array.from({ length: 4 }, () => new THREE.Plane()),
+  WIDE = new THREE.Frustum(),
+  WAY = new THREE.Matrix4();
+export function look(renderer, camera) {
+  let cam = camera;
+  camera.parent?.updateWorldMatrix(true, false);
+  if (renderer.xr.isPresenting) {
+    renderer.xr.updateCamera(camera); // where the head is in this very frame, not where it was in the last
+    cam = renderer.xr.getCamera();
+  } else camera.updateWorldMatrix(false, false);
+  WIDE.setFromProjectionMatrix(
+    WAY.copy(cam.matrixWorld).invert().premultiply(cam.projectionMatrix),
+    cam.coordinateSystem,
+  );
+  for (let i = 0; i < 4; i++) SIDES[i].copy(WIDE.planes[i]);
+}
+export function inView(x, y, z, r) {
+  for (const { normal: n, constant: c } of SIDES) if (n.x * x + n.y * y + n.z * z + c < -r) return false;
+  return true;
+}
+export function boxInView({ min: a, max: b }, slack) {
+  for (const { normal: n, constant: c } of SIDES)
+    if ((n.x > 0 ? b.x : a.x) * n.x + (n.y > 0 ? b.y : a.y) * n.y + (n.z > 0 ? b.z : a.z) * n.z + c < -slack)
+      return false;
+  return true;
+}
+// a tree beside you is thirty thousand triangles, and mostly you see its foot, or a few of its limbs: the nearest are drawn limb by limb.
+// Sorts a stretch of the index into boxes, four storeys of four quarters. Returns [first, how many, middle, half its size] of each
+const LEAN = 0.9; // metres: wind, a breath, and the worst of a trip
+function limbs(P, ix, start, count) {
+  const B = new THREE.Box3(),
+    v = new THREE.Vector3(),
+    bins = Array.from({ length: 16 }, () => []);
+  for (let i = start; i < start + count; i++) B.expandByPoint(v.fromBufferAttribute(P, ix[i]));
+  const H = B.max.y - B.min.y || 1;
+  for (let i = start; i < start + count; i += 3) {
+    let x = 0,
+      y = 0,
+      z = 0;
+    for (let c = 0; c < 3; c++) ((x += P.getX(ix[i + c])), (y += P.getY(ix[i + c])), (z += P.getZ(ix[i + c])));
+    const storey = Math.min(3, (((y / 3 - B.min.y) / H) * 4) | 0),
+      quarter = x > 0 ? (z > 0 ? 0 : 1) : z > 0 ? 3 : 2;
+    bins[storey * 4 + quarter].push(ix[i], ix[i + 1], ix[i + 2]);
+  }
+  const out = [];
+  let e = start;
+  for (const l of bins) {
+    if (!l.length) continue;
+    B.makeEmpty();
+    for (const i of l) B.expandByPoint(v.fromBufferAttribute(P, i));
+    ix.set(l, e);
+    out.push([e, l.length, B.getCenter(new THREE.Vector3()), B.getSize(new THREE.Vector3()).multiplyScalar(0.5)]);
+    e += l.length;
+  }
+  return out;
+}
+const limbInView = (M, k, c, h) => {
+  const x = M[k] * c.x + M[k + 4] * c.y + M[k + 8] * c.z + M[k + 12],
+    y = M[k + 1] * c.x + M[k + 5] * c.y + M[k + 9] * c.z + M[k + 13],
+    z = M[k + 2] * c.x + M[k + 6] * c.y + M[k + 10] * c.z + M[k + 14];
+  for (const { normal: n, constant: d } of SIDES)
+    if (
+      n.x * x +
+        n.y * y +
+        n.z * z +
+        d +
+        Math.abs(n.x * M[k] + n.y * M[k + 1] + n.z * M[k + 2]) * h.x +
+        Math.abs(n.x * M[k + 4] + n.y * M[k + 5] + n.z * M[k + 6]) * h.y +
+        Math.abs(n.x * M[k + 8] + n.y * M[k + 9] + n.z * M[k + 10]) * h.z <
+      -LEAN
+    )
+      return false;
+  return true;
+};
+
 // ================= herds =================
 const ROW = 340, // plants per row of the table: a few rows hold all that is ever seen at once, and rows are what is sent
+  MORE = 96, // stretches that single limbs may take up
   PER = 6; // texels each: where it stands (3 and a bit), its two sets of numbers, how far it has dissolved
 const LOAD = /* glsl */ `
 #define HERD
-uniform highp sampler2D uHerd; uniform int uFrom[HERDS];
+uniform highp sampler2D uHerd; uniform ivec4 uFrom[HERDS];
 mat4 instanceMatrix; vec4 iA, iB; float iF;
-void meet(){ int i=uFrom[gl_DrawID]+gl_InstanceID; ivec2 q=ivec2((i%${ROW})*${PER},i/${ROW});
+void meet(){ int i=uFrom[gl_DrawID/4][gl_DrawID%4]+gl_InstanceID; ivec2 q=ivec2((i%${ROW})*${PER},i/${ROW});
   vec4 a=texelFetch(uHerd,q,0), b=texelFetch(uHerd,q+ivec2(1,0),0), c=texelFetch(uHerd,q+ivec2(2,0),0), d=texelFetch(uHerd,q+ivec2(3,0),0);
   instanceMatrix=mat4(vec4(a.xyz,0.),vec4(b.xyz,0.),vec4(c.xyz,0.),vec4(d.xyz,1.)); iF=a.w; iA=texelFetch(uHerd,q+ivec2(4,0),0); iB=texelFetch(uHerd,q+ivec2(5,0),0); }
 `;
@@ -80,9 +158,10 @@ class Herd {
             for (let c = 0; c < a.itemSize; c++) b.setComponent(v + i, c, a.getComponent(i, c));
       }
       for (let i = 0; i < ix.length; i++) I[e + i] = ix[i] + v;
-      if (Array.isArray(s.m.material))
-        for (const p of g.groups) orders[p.materialIndex].push([s, (e + p.start) * 4, p.count]);
-      else orders[Math.max(0, all.indexOf(s.m.material))].push([s, e * 4, ix.length]);
+      const order = (k, start, count) =>
+        orders[k].push([s, (e + start) * 4, count, s.apart && limbs(G.attributes.position, I, e + start, count)]);
+      if (Array.isArray(s.m.material)) for (const p of g.groups) order(p.materialIndex, p.start, p.count);
+      else order(Math.max(0, all.indexOf(s.m.material)), 0, ix.length);
       v += g.attributes.position.count;
       e += ix.length;
       scene.remove(s.m); // from here on it only keeps the list of who stands where
@@ -98,7 +177,8 @@ class Herd {
       .map((M, k) => {
         const L = orders[k].sort((a, b) => a[0].m.renderOrder - b[0].m.renderOrder); // near before far
         if (!L.length) return null;
-        const from = new Int32Array(L.length);
+        const most = L.length + (L.some((o) => o[3]) ? MORE : 0),
+          from = new Int32Array(Math.ceil(most / 4) * 4);
         M.vertexShader = M.vertexShader
           .replace(/attribute vec4 ([^;]*);/g, (t, l) => {
             const left = l.split(',').filter((n) => !/^\s*i[AB]\s*$/.test(n));
@@ -106,19 +186,42 @@ class Herd {
           })
           .replace('attribute float iF;', '')
           .replace(/void main0\(\)\s*\{/, '$& meet();');
-        M.vertexShader = LOAD.replace('HERDS', L.length) + M.vertexShader;
+        M.vertexShader = LOAD.replace('HERDS', from.length / 4) + M.vertexShader;
         M.uniforms.uHerd = { value: this.tex };
         M.uniforms.uFrom = { value: from };
-        const m = pose(new THREE.Mesh(G, M), L.length, true);
+        const m = pose(new THREE.Mesh(G, M), most, true);
         m.renderOrder = sets[0].m.renderOrder + k * 0.01; // a crown's outlines come before its colours
         m.onBeforeRender = () => {
           let n = 0;
-          for (const [s, at, count] of L) {
-            if (!s.n || !s.m.visible) continue;
+          const add = (at, count, many, first) => {
             m._multiDrawStarts[n] = at;
             m._multiDrawCounts[n] = count;
-            m._multiDrawInstances[n] = s.n;
-            from[n++] = s.at;
+            m._multiDrawInstances[n] = many;
+            from[n++] = first;
+          };
+          let left = most - L.length;
+          for (const [s, at, count, cut] of L) {
+            if (!s.n || !s.m.visible) continue;
+            if (!cut || left < s.n * 8) {
+              add(at, count, s.n, s.at);
+              continue;
+            }
+            const n0 = n;
+            for (let i = 0; i < s.n; i++) {
+              let a = 0,
+                c = 0; // neighbours that are both in view go out together
+              for (const [e, l, mid, half] of cut) {
+                if (!limbInView(s.m.instanceMatrix.array, i * 16, mid, half)) continue;
+                if (c && a + c === e) c += l;
+                else {
+                  if (c) add(a * 4, c, 1, s.at + i);
+                  a = e;
+                  c = l;
+                }
+              }
+              if (c) add(a * 4, c, 1, s.at + i);
+            }
+            left -= Math.max(0, n - n0 - 1);
           }
           m._multiDrawCount = n;
           M.uniformsNeedUpdate = true;
@@ -235,12 +338,65 @@ export function blocks(index, nx, nz, bx, bz) {
 
 // ================= what the land hides =================
 // The lowest ground within a step and a half of every metre: a hill made of this is always a little smaller than the real one, so nothing vanishes that could be seen
-let low = null;
+let low = null,
+  land = null;
+// Rock hides too, wherever it is solid from the ground up: under an arch or a ledge you see through, so those do not count.
+// Nine soundings in every square metre; the lowest of them is how high the stone stands there
+const FINE = 3,
+  stones = [];
+export const stand = (geometry, x, z) => stones.push([geometry, x, z]);
+function sound(geometry, x0, z0, stone) {
+  const p = geometry.attributes.position.array,
+    q = geometry.attributes.normal,
+    ix = geometry.index.array,
+    first = new Map(); // of every sounding the lowest surface above the ground, and whether it looks up
+  for (let i = 0; i < ix.length; i += 3) {
+    const [a, b, c] = [ix[i], ix[i + 1], ix[i + 2]],
+      ax = (p[a * 3] + x0 + MAP / 2) * FINE - 0.5,
+      az = (p[a * 3 + 2] + z0 + MAP / 2) * FINE - 0.5,
+      bx = (p[b * 3] + x0 + MAP / 2) * FINE - 0.5,
+      bz = (p[b * 3 + 2] + z0 + MAP / 2) * FINE - 0.5,
+      cx = (p[c * 3] + x0 + MAP / 2) * FINE - 0.5,
+      cz = (p[c * 3 + 2] + z0 + MAP / 2) * FINE - 0.5,
+      area = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+    if (Math.abs(area) < 1e-7) continue;
+    const up = q.getY(a) + q.getY(b) + q.getY(c) > 0;
+    for (let k = Math.ceil(Math.min(az, bz, cz)); k <= Math.max(az, bz, cz); k++)
+      for (let j = Math.ceil(Math.min(ax, bx, cx)); j <= Math.max(ax, bx, cx); j++) {
+        const u = ((j - ax) * (cz - az) - (cx - ax) * (k - az)) / area,
+          v = ((bx - ax) * (k - az) - (j - ax) * (bz - az)) / area;
+        if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) continue;
+        const y = p[a * 3 + 1] + u * (p[b * 3 + 1] - p[a * 3 + 1]) + v * (p[c * 3 + 1] - p[a * 3 + 1]),
+          key = k * MAP * FINE + j;
+        let o = first.get(key);
+        if (!o) first.set(key, (o = [lying((j + 0.5) / FINE - MAP / 2, (k + 0.5) / FINE - MAP / 2) + 0.1, 1e9, false]));
+        if (y > o[0] && y < o[1]) {
+          o[1] = y;
+          o[2] = up;
+        }
+      }
+  }
+  const cell = new Map();
+  for (const [key, [, y, up]] of first) {
+    if (!up || y > 1e8) continue;
+    const j = key % (MAP * FINE),
+      k = (key / (MAP * FINE)) | 0,
+      at = ((k / FINE) | 0) * MAP + ((j / FINE) | 0),
+      o = cell.get(at);
+    if (o) ((o[0] = Math.min(o[0], y)), o[1]++);
+    else cell.set(at, [y, 1]);
+  }
+  for (const [at, [y, n]] of cell) if (n === FINE * FINE) stone.set(at, Math.max(stone.get(at) ?? -99, y - 0.45));
+}
 export function survey() {
   const h = new Float32Array(MAP * MAP),
     at = (i, j) => h[Math.min(MAP - 1, Math.max(0, j)) * MAP + Math.min(MAP - 1, Math.max(0, i))];
   for (let j = 0; j < MAP; j++)
     for (let i = 0; i < MAP; i++) h[j * MAP + i] = height(i + 0.5 - MAP / 2, j + 0.5 - MAP / 2);
+  land = h.slice();
+  const stone = new Map();
+  for (const o of stones.splice(0)) sound(...o, stone);
+  for (const [at, y] of stone) h[at] = Math.max(h[at], y);
   low = new Float32Array(MAP * MAP);
   for (let j = 0; j < MAP; j++)
     for (let i = 0; i < MAP; i++) {
@@ -254,6 +410,64 @@ const ground = (x, z) => {
     j = (z + MAP / 2) | 0;
   return i < 0 || j < 0 || i >= MAP || j >= MAP ? -99 : low[j * MAP + i];
 };
+// small things that lie on the ground: how high it is there
+export function lying(x, z) {
+  const u = Math.min(MAP - 2, Math.max(0, x + MAP / 2 - 0.5)),
+    v = Math.min(MAP - 2, Math.max(0, z + MAP / 2 - 0.5)),
+    i = u | 0,
+    j = v | 0,
+    k = j * MAP + i,
+    a = u - i,
+    b = v - j;
+  return (land[k] * (1 - a) + land[k + 1] * a) * (1 - b) + (land[k + MAP] * (1 - a) + land[k + MAP + 1] * a) * b;
+}
+// What lies around your feet comes along with you: each piece has its place in a square that repeats, 2R wide, a little ahead of you.
+// The shader works out where that is; the same is done here first, so that only those in view are sent. may: could it grow there at all?
+export class Ring {
+  constructor(geometry, R, size, may) {
+    this.g = geometry;
+    this.R = R;
+    this.size = size;
+    this.may = may;
+    this.A = ['iO', 'iQ'].map((k) => {
+      const a = geometry.attributes[k];
+      a.setUsage(THREE.DynamicDrawUsage);
+      return [a, a.array.slice()];
+    });
+  }
+  update(h, f, many) {
+    const { R } = this,
+      [[a, O], [b, Q]] = this.A,
+      l = Math.max(Math.hypot(f.x, f.z), 0.001),
+      cx = h.x + (f.x / l) * R * 0.6,
+      cz = h.z + (f.z / l) * R * 0.6,
+      wrap = (v, c) => {
+        const t = (v - c + R) / (2 * R);
+        return c + (t - Math.floor(t)) * 2 * R - R;
+      };
+    let n = 0;
+    for (let i = 0; i < many; i++) {
+      const o = i * 4,
+        x = wrap(O[o] * 2 * R, cx),
+        z = wrap(O[o + 1] * 2 * R, cz);
+      if ((x - cx) ** 2 + (z - cz) ** 2 > R * R * 0.95 || !this.may(x, z, O[o + 3])) continue;
+      if (!inView(x, lying(x, z), z, this.size)) continue;
+      for (let c = 0; c < 4; c++) {
+        a.array[n * 4 + c] = O[o + c];
+        b.array[n * 4 + c] = Q[o + c];
+      }
+      n++;
+    }
+    this.g.instanceCount = n;
+    for (const q of [a, b]) {
+      q.clearUpdateRanges();
+      q.addUpdateRange(0, n * 4);
+      q.needsUpdate = true;
+    }
+  }
+}
+// one square metre of meadow
+export const metreInView = (i, j, x, z) => !land || inView(x + 0.5, land[j * MAP + i] + 0.3, z + 0.5, 1.4);
 const LIFT = 0.35; // you may stretch, or take a step before this is asked again
 const blocked = (h, x, y, z, skip) => {
   const dx = x - h.x,
@@ -271,12 +485,18 @@ export function hidden(h, x, y, z, R) {
   if (!low) return false;
   const d = Math.hypot(x - h.x, z - h.z);
   if (d < R + 4) return false;
-  const top = y + 0.2;
+  const top = y + 0.25 + (R * Math.max(0, y - h.y)) / d; // its near side stands higher against the sky than its middle
   if (!blocked(h, x, top, z, R + 1)) return false;
   if (R < 0.6) return true;
-  const a = ((z - h.z) / d) * R,
-    b = (-(x - h.x) / d) * R;
-  return blocked(h, x + a, top, z + b, R + 1) && blocked(h, x - a, top, z - b, R + 1);
+  // all along its width: between two rocks there may be a gap
+  const a = (z - h.z) / d,
+    b = -(x - h.x) / d,
+    n = Math.ceil(R / 1.5);
+  for (let i = n; i > 0; i--) {
+    const r = (i / n) * R;
+    if (!blocked(h, x + a * r, top, z + b * r, R + 1) || !blocked(h, x - a * r, top, z - b * r, R + 1)) return false;
+  }
+  return true;
 }
 // can the sea be seen at all from here? Its horizon is its highest line, exactly level with the eye
 export function seaHidden(h) {

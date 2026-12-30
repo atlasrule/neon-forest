@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { pans } from './geology.js';
 import { mat, U } from './glsl.js';
+import { pieces, hidden } from './herd.js';
 import { SURF, LAND, height, rng, noise2, clamp } from './world.js';
 
 export function makeWater(scene) {
@@ -47,7 +48,20 @@ export function makeWater(scene) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('aW', new THREE.Float32BufferAttribute(W, 4));
   g.setAttribute('aF', new THREE.Float32BufferAttribute(F, 4));
-  g.setIndex(idx);
+  // in stretches of sixteen metres, so that what is behind you or beyond a rise costs nothing
+  const parts = new Map(),
+    v = new THREE.Vector3();
+  for (let i = 0; i < idx.length; i += 3) {
+    const k = Math.floor(pos[idx[i] * 3] / 16) + ',' + Math.floor(pos[idx[i] * 3 + 2] / 16);
+    if (!parts.has(k)) parts.set(k, []);
+    parts.get(k).push(idx[i], idx[i + 1], idx[i + 2]);
+  }
+  const cells = [...parts.values()].map((l) => {
+    const B = new THREE.Box3();
+    for (const i of l) B.expandByPoint(v.fromArray(pos, i * 3));
+    const s = B.getBoundingSphere(new THREE.Sphere());
+    return { idx: [l], c: s.center, r: s.radius + 0.5, top: B.max.y + 0.3, R: s.radius };
+  });
   const m = new THREE.Mesh(
     g,
     mat(
@@ -82,7 +96,14 @@ export function makeWater(scene) {
       { WAVES: '' },
     ),
   );
-  m.frustumCulled = false;
+  pieces(m, cells);
+  let turn = 0;
+  m.userData.step = (h) => {
+    turn++;
+    cells.forEach((c, i) => {
+      if ((turn + i) % 12 === 0) c.off = hidden(h, c.c.x, c.top, c.c.z, c.R);
+    });
+  };
   m.renderOrder = 5.7;
   scene.add(m);
   life(scene);

@@ -37,7 +37,7 @@ import {
 import { ecology, KIND, KIN } from './ecology.js';
 import { ghostGeo, ghostMaterial, ghosts, Worms, roofs } from './life.js';
 import { makeFar } from './far.js';
-import { herds, survey } from './herd.js';
+import { herds, survey, look } from './herd.js';
 import { girth, treeGeos, treeMaterials, photograph, fallen, shapeOf, pack } from './trees.js';
 import { makeWater } from './water.js';
 import { caveGeo, caveSite } from './cave.js';
@@ -190,6 +190,7 @@ let eco,
   mushFields,
   shade,
   litter,
+  fresh, // stream and pools
   worms,
   floor,
   night,
@@ -276,7 +277,7 @@ async function grow() {
   tm.all.forEach(soften);
   photograph(renderer, tg);
   const kin = [];
-  treeFields = tg.map((g) => new Field(scene, tm, g.geos, [8, 24, 46, 90, 1000], [8.5, 18, 32, 62], 150, kin));
+  treeFields = tg.map((g) => new Field(scene, tm, g.geos, [8, 24, 46, 90, 1000], [8.5, 18, 32, 62], 150, kin).solid(2));
   fields.push(...treeFields);
   const addTree = (x, z, sp, sc, hue, always, lx = 0, lz = 0, v = 0, age = 0) => {
     const kin = sp;
@@ -1169,7 +1170,7 @@ async function grow() {
   litter = makeLitter(1500);
   scene.add(litter);
   floor = makeFloor(scene);
-  makeWater(scene);
+  fresh = makeWater(scene);
   falls = makeFalls(scene);
   {
     const f = new Field(scene, soften(rootMaterial()), [rootGeo(0), rootGeo(1)], [7, 26], [6], 20);
@@ -2815,14 +2816,16 @@ function frame(now) {
   // in the headset nothing changes its distances while you are there: shapes are cheap, pixels are not, so only the edges of view are ever softened
   const lod = xr && !trial ? 0.75 : Q,
     detail = lod * (xr ? 0.8 : 1.3) * (1 - 0.16 * trip.level);
+  look(renderer, camera);
+  fresh.userData.step(hd);
   for (const F of fields) F.update(hd, f, detail, dt);
   for (const o of packs) o.update();
   // from far out at sea the whole edge of the wood is in view
   for (const F of treeFields) F.far = 150 + 0.6 * clamp(seaward(hd.x, hd.z) - 10, 0, 180);
   below.update(dt, hd, f, detail, swim, H, xr, swim.v.length() > 0.3);
   grass.update(hd, f, lod);
-  litter.geometry.instanceCount = Math.round((xr ? 800 : 1500) * clamp(lod, 0.4, 1));
-  floor.set((xr ? 0.75 : 1) * clamp(lod, 0.4, 1));
+  litter.userData.ring.update(hd, f, Math.round((xr ? 800 : 1500) * clamp(lod, 0.4, 1)));
+  floor.update(hd, f, (xr ? 0.75 : 1) * clamp(lod, 0.4, 1));
   // halos
   for (const m of mush)
     if (m.vis && m.dist < 26 && (m.scale > 0.2 || m.a[2] > 0.15))

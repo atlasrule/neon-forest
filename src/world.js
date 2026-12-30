@@ -1,6 +1,6 @@
 // Terrain, tileable noise atlas, placement and the baked neon bounce-light map.
 import { byKind } from './trees.js';
-import { hidden, pieces, blocks } from './herd.js';
+import { hidden, pieces, blocks, inView, boxInView } from './herd.js';
 import { lean, once, relief } from './lean.js';
 import * as THREE from '../vendor/three.module.js';
 import { U, mat, pal } from './glsl.js';
@@ -96,6 +96,18 @@ export function noise2(x, y, per = 256) {
   return lerp(lerp(a, b, u), lerp(c, d, u), v) * 1.41;
 }
 
+let soft = null; // the red of the noise, as the shaders read it one size down
+export const noiseAt = (u, v) => {
+  const N = 256,
+    x = (u - Math.floor(u)) * N - 0.5,
+    y = (v - Math.floor(v)) * N - 0.5,
+    i = Math.floor(x),
+    j = Math.floor(y),
+    a = x - i,
+    b = y - j,
+    at = (p, q) => soft[((q + N) % N) * N + ((p + N) % N)];
+  return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
+};
 // R soft fbm · G cellular distance · B fine grain · A ridged veins — all tile seamlessly
 export function bakeNoise() {
   const N = 512,
@@ -161,6 +173,9 @@ export function bakeNoise() {
       d[k + 2] = clamp(noise2(u * 96, v * 96, 96) * 0.4 + r() * 0.35 + 0.32, 0, 1) * 255;
       d[k + 3] = clamp(q, 0, 1) * 255;
     }
+  soft = new Float32Array((N * N) / 4);
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) soft[((y >> 1) * N) / 2 + (x >> 1)] += d[(y * N + x) * 4] / 1020;
   const t = new THREE.DataTexture(d, N, N);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.magFilter = THREE.LinearFilter;
@@ -1238,6 +1253,16 @@ export class Field {
     });
     kin?.push(this);
   }
+  // for things that are truly as large as their shape says: they are asked by their own box, and the first few levels are drawn limb by limb
+  solid(levels) {
+    this.box = new THREE.Box3();
+    for (const { m } of this.sets.slice(0, 4)) {
+      m.geometry.computeBoundingBox();
+      this.box.union(m.geometry.boundingBox);
+    }
+    for (let i = 0; i < levels; i++) this.sets[i].apart = true;
+    return this;
+  }
   // item: pos, scale, yaw, tilt, rad (cull radius), cy (centre height), a[4], b[4]
   add(it) {
     const e = new THREE.Euler(it.tx || 0, it.yaw || 0, it.tz || 0, 'YXZ');
@@ -1250,6 +1275,7 @@ export class Field {
     it.b ||= [0, 0, 0, 0];
     it.lod = 9;
     it.mix = 1;
+    if (this.box) it.box = this.box.clone().applyMatrix4(it.mat);
     this.items.push(it);
     return it;
   }
@@ -1320,6 +1346,12 @@ export class Field {
         it.lod = q;
         it.mix = 0.001;
       }
+      // `vis` means it is about; drawn is only what the eyes take in
+      if (
+        !it.always &&
+        !(it.box ? boxInView(it.box, 0.9) : inView(it.pos.x, it.pos.y + it.cy, it.pos.z, it.rad * 1.25 + 0.4))
+      )
+        continue;
       if (it.mix < 1) {
         put(it, it.from, -it.mix);
         put(it, it.lod, it.mix);
