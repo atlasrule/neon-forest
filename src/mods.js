@@ -1,6 +1,7 @@
 // ?real=1 on a computer: a menu (O, or the button) that turns how the wood looks while you stand in it.
 // Everything there is to turn is one line in MODS; the menu, what is remembered, the presets and the flags in the address all read it from there.
 // The address wins over what is remembered, and ?bench=1 looks only at the address. In the headset the menu and all it has turned rest.
+import { SONG } from './song.js';
 const on = (k) => (q) => (q.get(k) === '0' ? false : q.has(k) ? true : undefined), // ?taa=0
   num = (k) => (q) => (q.get(k) ? +q.get(k) : undefined), // ?neon=1.5
   night = (f) => (q) => (q.get('night') ? f(Math.min(Math.max(+q.get('night'), 0), 1)) : undefined),
@@ -212,11 +213,23 @@ export const MODS = [
     url: (q) => (+q.get('internal') > 0 ? +q.get('internal') : undefined),
     needs: '!autosize',
   },
+  { id: 'music', label: 'Music on a trip', part: 'Music', def: true, put: (g, v) => g.song.turn(v), url: on('music') },
+  {
+    id: 'volume',
+    label: 'Music volume',
+    part: 'Music',
+    range: [0, 1, 0.01],
+    def: SONG.gain,
+    put: (g, v) => (g.song.volume = v),
+    say: pct,
+    url: num('volume'),
+    needs: 'music',
+  },
 ];
 const PARTS = [...new Set(MODS.map((m) => m.part))],
   DEF = Object.fromEntries(MODS.map((m) => [m.id, m.def])),
-  FAST = MODS.filter((m) => m.part === 'Performance' || m.reload).map((m) => m.id);
-// what comes with the game. The looks leave the part Performance and the relief as they are: those belong to your machine and not to a look
+  FAST = MODS.filter((m) => /Performance|Music/.test(m.part) || m.reload).map((m) => m.id);
+// what comes with the game. The looks leave the parts Performance and Music and the relief as they are: those belong to your machine or to you, and not to a look
 const SETS = {
   Default: {},
   Natural: { moon: 0.38, sky: 0.65, neon: 0.7, glow: 0.025, colour: 0.88, vignette: 0.12, shine: 0.8 },

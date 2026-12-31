@@ -1,4 +1,4 @@
-// Sound. No music: the sea, the air, and small natural sounds that answer what you do.
+// Sound. No music in here (the one piece there is, with ?real=1, has its own way out: song.js): the sea, the air, and small natural sounds that answer what you do.
 // Colour still decides pitch, but as the note of a drop or a tapped cap, never as a tune.
 import { swashJS, surfJS, shoreZ, clamp, lerp, h11 } from './world.js';
 const ROOT = 146.83,
@@ -81,7 +81,8 @@ export class Sound {
     this.mask = filt('lowpass', 20000, 0.5);
     this.out.connect(this.mask);
     this.mask.connect(cp);
-    cp.connect(C.destination);
+    this.duck = gain(1); // steps back while music plays, see song.js
+    cp.connect(this.duck).connect(C.destination);
     this.out.gain.setTargetAtTime(this.level, C.currentTime, 2.5);
     // open air between trunks: short, dark, sparse
     const L = (sr * 1.7) | 0,
@@ -346,6 +347,7 @@ export class Sound {
   }
   // your ears go under: the world above is only a murmur
   sink(on) {
+    this.under = on;
     if (!this.ready) return;
     const T = this.ctx.currentTime;
     this.mask.frequency.setTargetAtTime(on ? 380 : 20000, T, on ? 0.05 : 0.12);

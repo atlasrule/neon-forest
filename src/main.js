@@ -76,6 +76,7 @@ import { Perf } from './perf.js';
 import { dress, lite } from './glsl.js';
 import { Trial } from './trial.js';
 import { Trip, Visions, Magic, magicSpots } from './trip.js';
+import { Song, SONG } from './song.js';
 import { Trail, Prints, Calm, Lander, Feel } from './touch.js';
 
 const $ = (id) => document.getElementById(id),
@@ -208,7 +209,8 @@ const lamps = [];
 const trip = new Trip(),
   calm = new Calm(),
   lander = new Lander(),
-  sound = new Sound();
+  sound = new Sound(),
+  song = real ? (trip.song = new Song(sound, trip, benching)) : null; // ?music=0 : see song.js
 const hueAt = (x, z) => 0.35 + 0.44 * noise2(x * 0.05 + 3, z * 0.05 + 8);
 
 // Of thousands of things only those around you matter from one moment to the next. The full lists stay as they are; trees, mush, solids and walls are always the near part of them
@@ -1208,7 +1210,7 @@ async function grow() {
   sky.paint();
   if (real) {
     post = new Post(renderer);
-    const g = { U, NIGHT, post, size: sized };
+    const g = { U, NIGHT, post, song, size: sized };
     if (benching) put(g, PLAIN);
     else {
       await speak();
@@ -1776,7 +1778,7 @@ function pluck(m, h) {
 }
 function eaten(m) {
   const f = U.uFwd.value;
-  trip.bite(U.uHead.value);
+  if (!song?.eat(U.uHead.value)) trip.bite(U.uHead.value);
   sound.play('eat', m.a[0], V().copy(U.uHead.value).addScaledVector(f, 0.1), 0.5);
   H.forEach((h) => buzz(h, 0.18, 160));
   after(2.5, () => {
@@ -1798,6 +1800,24 @@ function journey(dt) {
     xr = renderer.xr.isPresenting,
     k = trip.update(dt * (started ? 1 : 0));
   visions.update(k);
+  if (song?.on && song.struck()) {
+    const { from, each, near, size, life, rise } = SONG.spores,
+      f = U.uFwd.value,
+      c = mush.filter(
+        (m) => m.dist < near && m.scale > 0.08 && (m.pos.x - hd.x) * f.x + (m.pos.z - hd.z) * f.z > m.dist * 0.5,
+      );
+    for (let i = 0; i < from && c.length; i++) {
+      const m = c.splice((Math.random() * c.length) | 0, 1)[0];
+      fx.burst(m.top, Math.round(each * U.uKick.value), m.a[0] + 0.05, {
+        v: 0.2 + m.scale * 0.2,
+        up: 1,
+        g: rise,
+        size,
+        life,
+        r: m.scale * 0.35,
+      });
+    }
+  }
   $('back').style.display = !xr && phone && started && (k > 0.02 || trip.on) && !trip.leaving ? 'block' : 'none';
   sky.web.visible = k > 0.2;
   U.uReach.value = lerp(8, 17, clamp((Q - 0.4) / 0.6, 0, 1));
@@ -2711,6 +2731,8 @@ function frame(now) {
   if (started) prints.update(T);
   U.uTide.value = lerp(U.uTide.value, clamp((U.uMoon.value.y - 0.46) * 0.75, -0.28, 0.3), 1 - Math.exp(-dt * 0.5));
   U.uAud.value.set(0, 0, 0, 0);
+  song?.frame(raw, started && !xr, magic.woke?.call > 0.02, hd);
+  if (song && post) post.hold = song.hold;
   journey(dt);
   if (wake) {
     if (awake) waking(raw);
@@ -2872,7 +2894,7 @@ function frame(now) {
     dream,
     brook,
     falls,
-    trip: trip.level,
+    trip: song?.on ? 0 : trip.level, // what rings of its own would clash with the chords
     leaving: trip.leaving,
     heart: (d) => Math.pow(0.5 + 0.5 * Math.cos(6.28318 * (trip.beat - d * 0.02)), 3),
   });
@@ -3021,6 +3043,7 @@ function begin() {
       trip.dose = clamp(+q0.get('trip'), 0.15, 1);
       trip.age = 80;
     }
+    if (q0.has('song')) song?.ask(+q0.get('song'));
   } // ?trip=0.8 : arrive with it already rising
   started = true;
   $('ui').classList.add('gone');
@@ -3162,6 +3185,7 @@ window.__w = {
   },
   tell,
   trip,
+  song,
   wires,
   soberUp,
   eaten,

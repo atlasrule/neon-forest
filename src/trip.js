@@ -4,6 +4,7 @@ import * as THREE from '../vendor/three.module.js';
 import { mat, U, pal } from './glsl.js';
 import { rng, clamp, lerp, sstep, height, seaward, onPath, CIRCLE, bank, WALK, Grid } from './world.js';
 import { PX } from './fx.js';
+import { SONG } from './song.js';
 
 const smooth = (a, b, x) => {
   x = clamp((x - a) / (b - a), 0, 1);
@@ -28,8 +29,9 @@ export class Trip {
       this.dial = clamp(+localStorage.getItem('trip') || 1, 0.25, 1);
     } catch {}
   }
+  // song: the music this trip follows, if there is any, see song.js
   get on() {
-    return this.age < END;
+    return this.age < END || !!this.song?.busy;
   }
   get phase() {
     return this.level < 0.004 && !this.on
@@ -58,6 +60,7 @@ export class Trip {
     this.leaving = false;
   }
   leave() {
+    if (this.song?.busy) return this.song.leave();
     if (this.level > 0.004 || this.on) {
       this.leaving = true;
       this.age = 1e9;
@@ -69,7 +72,50 @@ export class Trip {
       localStorage.setItem('trip', this.dial.toFixed(2));
     } catch {}
   }
+  // while music plays: everything comes from its clock, nothing from dt but what only softens a change of the dial
+  follow(dt) {
+    const s = this.song,
+      [a, b, x] = s.chord,
+      soft = Math.exp(-dt / 0.4);
+    if (!this.led) {
+      this.led = true;
+      this.turned = this.dial;
+      this.rest = this.level; // of a trip that was just being left
+    }
+    this.rest *= soft;
+    this.turned = lerp(this.dial, this.turned, soft);
+    const k = s.stay * this.turned;
+    this.age = s.t; // only for the surprises in journey()
+    this.leaving = s.gone !== null;
+    this.level = Math.min(Math.max(s.level * k, this.rest), 1);
+    this.beat = s.beat;
+    U.uPeak.value = s.peak * k;
+    U.uKick.value = s.kick * k;
+    U.uThump.value.set(s.thump * k, SONG.thump.near);
+    s.sweep(U.uWave.value, U.uWaveO.value, U.uWaveK.value, k);
+    U.uLag.value = s.lag;
+    U.uCover.value = s.cover * k;
+    pal(a, _t).lerp(pal(b, _s), x);
+    U.uChord.value.set(_t.x, _t.y, _t.z, SONG.chords.lean);
+  }
   update(dt) {
+    if (this.song?.on) this.follow(dt);
+    else this.alone(dt);
+    U.uTrip.value = this.level;
+    U.uBeat.value = this.beat;
+    U.uFlow.value += dt * 0.022 * this.level;
+    return this.level;
+  }
+  alone(dt) {
+    if (this.led) {
+      // the last note: from here on it is as if nothing had been eaten, and the heart beats on from where it is
+      this.led = this.leaving = false;
+      this.age = 1e9;
+      this.level = U.uPeak.value = U.uLag.value = U.uCover.value = U.uKick.value = 0;
+      U.uThump.value.set(0, 0);
+      U.uChord.value.set(0, 0, 0, 0);
+      U.uWaveK.value.set(0, 0, 0, 0);
+    }
     this.age += dt;
     const a = this.age,
       want = this.on
@@ -81,10 +127,6 @@ export class Trip {
       this.leaving = false;
     }
     this.beat += dt / lerp(8.5, 10.5, this.level);
-    U.uTrip.value = this.level;
-    U.uBeat.value = this.beat;
-    U.uFlow.value += dt * 0.022 * this.level;
-    return this.level;
   }
 }
 

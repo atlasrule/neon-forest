@@ -6,6 +6,7 @@ import { mat, U } from './glsl.js';
 import { metreInView, Ring } from './herd.js';
 import { rng, lerp, clamp, sstep, MAP, HALF, GLADE, LITTER, LAND, noiseAt, seaward } from './world.js';
 import { relief } from './lean.js';
+import { SONG } from './song.js';
 import { COSMOS } from './pods.js';
 import { noise3, sculpt } from './sculpt.js';
 import { leafBlade, leafShapes } from './bakery.js';
@@ -344,6 +345,9 @@ export const mushroomMaterial = () =>
     if(aA.z>.5&&aA.z<2.5){ float sh=(.45-.35*min(iA.z,1.))*aA.x*aA.x, R=length(p.xz); p.xz*=1.-.20*sh; p.y-=R*.30*sh; }   // a cap keeps its shape as you come near; it opens a little when touched
     p.y*=1.-s*.30; p.xz*=1.+s*.34*k;                         // it gives under the hand, and comes back
     float br=1.+.014*sin(uTime*.7+iA.y*40.)+uTrip*.10*(heart(instanceMatrix[3].xyz)-.3);
+#ifdef REAL
+    br+=uKick*${SONG.kick.grow.toFixed(3)}; p.y*=1.+uKick*${(SONG.kick.grow / 3).toFixed(3)};
+#endif
     p.xz*=mix(1.,br,k); vec2 ln=vec2(sin(iA.y*30.),cos(iA.y*30.))*(.05+.13*fract(iA.y*7.));
     p.xz+=ln*p.y*p.y*(1.-.3*p.y); if(aA.z>3.5) p.xz+=vec2(sin(uTime*.6+position.y*5.+iA.y*9.),cos(uTime*.5+position.y*4.))*.012*aA.x;
     vec4 w=instanceMatrix*vec4(p,1.);${relief ? ' { vec3 o=instanceMatrix[3].xyz; vec4 H=textureLod(uHgt,wuv(o.xz),0.); if(o.y-H.r<.25) w.y+=lay(o.xz,H); }      // it stands on the leaves; those on trees do not' : ''}
@@ -361,7 +365,7 @@ export const mushroomMaterial = () =>
     if(!gl_FrontFacing) N=-N;
     float hue=vI.x, ex=vI.z, wake=.16+.60*vW+uDream*.25+uTrip*(.10+.75*heart(vP)), re=dot(vR,vec3(.33)); vec3 c, T=normalize(cross(vec3(0.,1.,0.),N)+vec3(1e-4,0.,0.)), B=cross(N,T);
 #ifdef REAL
-    wake=NEON*3.3*(.30+.16*vW+rouse(vP));                    // as much as lit() in main.js throws on the ground; 3.3 makes up for the pattern, which is dark for the most part
+    wake=NEON*3.3*(.30+.16*vW+rouse(vP,min(ex,1.))); gW=wave(vP);                    // as much as lit() in main.js throws on the ground; 3.3 makes up for the pattern, which is dark for the most part
     ex*=NEON*1.7;                                            // and the same scale for what has been touched
 #endif
     float fine=1.-smoothstep(2.,13.,L), fm=form(vP,N,V); vec4 t=texture2D(uNoise,vec2(vA.y*2.,vA.x*1.4)+vI.y*7.);
@@ -371,11 +375,11 @@ export const mushroomMaterial = () =>
     float gm=vA.z>3.5?1.:0.;
     if(gm>.5&&vA.z<4.3){                                    // lace veil: a net with real holes in it
       vec2 w2=vec2(texture2D(uNoise,vec2(vA.y*2.,vA.x*.7)+vI.y).r-.5,texture2D(uNoise,vec2(vA.y*2.,vA.x*.7)+vI.y+.41).r-.5)*1.6, q=vec2(vA.y*40.,vA.x*15.)+w2; q.x+=.5*mod(floor(q.y),2.); vec2 id=floor(q), f=fract(q)-.5; float h=h21(vec2(mod(id.x,40.),id.y)), hole=length(f*vec2(1.,.9+.4*h)); float rm=(.33+.13*h)*smoothstep(0.,.16,vA.x), cord=smoothstep(rm,rm+.16,hole); if(hole<rm) discard;
-      vec3 M=normalize(N+T*(f.x)*1.5*(1.-cord*.5)-B*(f.y)*1.5*(1.-cord*.5)); c=mix(vec3(.23,.21,.17),flesh,.3)*(.45+.55*cord)*(nightS(vP,M,1.,form(vP,M,V))*2.2+night(vP,-M)*.8+lamps(vP,M)*2.)*(gl_FrontFacing?1.:.35)+pal(hue+.05)*(.002+.030*wake)*(1.-vA.x*.6)*beat; c*=.55+.45*smoothstep(0.,.3,vA.x);
+      vec3 M=normalize(N+T*(f.x)*1.5*(1.-cord*.5)-B*(f.y)*1.5*(1.-cord*.5)); c=mix(vec3(.23,.21,.17),flesh,.3)*(.45+.55*cord)*(nightS(vP,M,1.,form(vP,M,V))*2.2+night(vP,-M)*.8+lamps(vP,M)*2.)*(gl_FrontFacing?1.:.35)+hued(hue+.05)*(.002+.030*wake)*(1.-vA.x*.6)*beat; c*=.55+.45*smoothstep(0.,.3,vA.x);
     } else if(vA.z>2.5&&gm<.5){                             // coral
       vec4 s=texture2D(uSkin,vO.xz*3.+vO.y*2.); vec3 M=bend3(N,T,B,s.rg,.8*fine); float tip=vA.x*vA.x; vec3 a=fair(mix(flesh*.55,flesh*1.5,tip),2.4);
       vec3 lf_, lb_; night2(vP,M,lf_,lb_); c=over(a*(lf_*2.4+lamps(vP,M)*2.4+lb_*tip*1.2)*vA.w,glossK(vP,M,V,.38,.04,gSh),.6*vA.w);
-      c+=pal(hue+.08)*(tip*tip*1.25+.006)*wake*beat*(.5+.5*vA.w)+pal(hue)*ex*(.08+1.1*tip)+vec3(1.,.97,.95)*ex*vI.z*tip*tip*.40;
+      c+=hued(hue+.08)*(tip*tip*1.25+.006)*wake*beat*(.5+.5*vA.w)+pal(hue)*ex*(.08+1.1*tip)+vec3(1.,.97,.95)*ex*vI.z*tip*tip*.40;
     } else if(vA.z<.5||gm>.5){                              // stem and skirt: fibrous, a little translucent
       vec4 s=texture2D(uSkin,vec2(vA.y*3.,vO.y*1.6+vI.y)), fb=texture2D(uNoise,vec2(vA.y*9.,vO.y*.35+vI.y*3.)); vec3 M=bend3(N,T,B,s.rg,1.3*fine); M=normalize(M+T*(fb.b-.5)*1.3*fine); float cre=fb.b; float up=smoothstep(.45,1.,vA.x);
       // the cap's own shadow slides down the stem as the moon moves; close under the gills no sky gets in at all
@@ -384,11 +388,11 @@ export const mushroomMaterial = () =>
       vec3 a=mix(vec3(.15,.13,.12),warm*.5+vec3(.10,.09,.075),.55)*(.40+.75*s.b)*mix(1.,.30+1.25*smoothstep(.2,.75,cre),.75*fine+.25); a=mix(a,warm*.42,smoothstep(.52,.80,texture2D(uNoise,vec2(vA.y*2.,vO.y*1.7+vI.y*5.)).r)*.7); a=mix(a,a*vec3(.55,.48,.42),smoothstep(.16,0.,vO.y)*.8);
       if(gm<.5&&R<.01){ a=mix(a,flesh*.42,up); sky=mix(sky,.75,up); }      // a chanterelle has no joint: stem becomes gill
       a=fair(a,3.4); float rd=gm>.5?1.:mix(.05,1.25,pow(max(dot(N,V),0.),1.8)); c=over(a*rd*(nightS(vP,M,ms,sky*fm*1.25)*2.9+lamps(vP,M)*2.6*sky+night(vP,-M)*.18*sky)*s.a,gloss(vP,M,V,.45,.035),.5*mix(sky,1.,ms*.5));
-      c+=pal(hue+.05)*up*up*(.05*wake+.75*ex)*(.5+.5*s.b)*(1.-gm*.6);   // lit from the gills above
+      c+=hued(hue+.05)*up*up*(.05*wake+.75*ex)*(.5+.5*s.b)*(1.-gm*.6);   // lit from the gills above
     } else if(vA.z>1.5){                                    // gills: light pools between the blades
       float deep=1.-vA.w; float in_=1.-smoothstep(.0,1.,vA.x);
       float ga=(.16+.84*vA.x*vA.x)*(.30+.70*vA.w); vec3 li, bk; nightF(vP,N,.4+.6*fm,li,bk); c=flesh*ga*(li*2.+lamps(vP,N)*2.)+flesh*(flesh*2.6+.22)*vec3(1.25,.95,.70)*bk*(.10+.62*vA.x*vA.x)*(.35+.65*deep);     // what fell on the cap comes through to here
-      c+=pal(hue+.05)*(.04+.85*deep*deep)*(.30+.70*in_)*wake*beat*.8+pal(hue+.10)*ex*(.10+1.15*deep*(.35+.65*in_))+vec3(1.,.97,.95)*ex*vI.z*deep*deep*in_*.45;
+      c+=hued(hue+.05)*(.04+.85*deep*deep)*(.30+.70*in_)*wake*beat*.8+pal(hue+.10)*ex*(.10+1.15*deep*(.35+.65*in_))+vec3(1.,.97,.95)*ex*vI.z*deep*deep*in_*.45;
     } else {                                                // cap: damp skin over dim flesh
       vec2 sq=vO.xz*2.6+vI.y*5.; vec4 s=texture2D(uSkin,sq), s2=texture2D(uSkin,sq*3.3); vec3 X=normalize(cross(N,vec3(0.,0.,1.))), Z=cross(X,N);
       float wart=smoothstep(.08,.35,vA.w), rim=smoothstep(.72,1.,vA.x); vec3 M=bend3(N,-X,Z,s.rg,(.95+wart)*mix(.45,1.,fine)); M=bend3(M,-X,Z,s2.rg,.8*fine); fm=form(vP,M,V);
@@ -402,7 +406,7 @@ export const mushroomMaterial = () =>
                                   // moon and neon through the thin margin
       c=over(c,glossK(vP,M,V,mix(.24,.75,wart)+.12*s2.b,.040,gSh),1.-wart*.7);
       float vn=smoothstep(.62,.98,texture2D(uNoise,vec2(vA.y*3.,vA.x*2.0)+vI.y).a)*smoothstep(.15,.6,vA.x);
-      c+=pal(hue+.03)*(rim*rim*rim*.42+vn*vn*.40+.002)*wake*beat*(1.-wart*.8);
+      c+=hued(hue+.03)*(rim*rim*rim*.42+vn*vn*.40+.002)*wake*beat*(1.-wart*.8);
       if(vG>.95){ float w=smoothstep(.95,1.5,vG)*pow(max(dot(N,V),0.),.6)*(1.-rim)*(1.-wart)*.75; c=mix(c,c*.6+cosmos(vP*1.1+vI.y*9.,-V,hue)*(.20+.5*vW+ex*.6),w); } // the great caps hold a little sky
       { float fr=pow(1.-max(dot(N,V),0.),2.5), vv=smoothstep(.45,.95,texture2D(uNoise,vec2(vA.y*3.,vA.x*2.0)+vI.y).a)*smoothstep(.05,.45,vA.x); vec3 r=reflect(-V,M); c+=pal(hue+.05)*ex*(.045+.70*rim*rim+.55*vv*vv+.30*fr)+vec3(1.,.97,.95)*ex*vI.z*(vv*vv*vv*.30+rim*rim*rim*.28)+mix(pal(hue+.12),vec3(1.),.35)*ex*pow(max(r.y*.5+.5,0.),9.)*.22*(1.-wart); }   // neon under a wet skin: veins and rim burn, the crown catches the shine
     }
@@ -482,13 +486,18 @@ export const fernMaterial = () =>
     vec4 w=instanceMatrix*vec4(p,1.);
     // fronds give way to your legs and hands, and rise again behind you
     { float lf=smoothstep(.02,.45,w.y-root.y); vec2 e=w.xz-uHead.xz; float g=exp(-dot(e,e)*5.); w.xz+=e/(length(e)+.08)*g*.26*lf; w.y-=g*.10*lf; vec2 fd=vec2(cos(a),-sin(a)); vec3 td=trod(root.xz+fd*.3*length(instanceMatrix[1].xyz)); w.xz+=td.xy*.26*lf; w.y-=td.z*.20*lf;
-      for(int i=0;i<2;i++){ vec3 h=w.xyz-uHandP[i].xyz; w.xyz+=h*exp(-dot(h,h)*24.)*1.1*lf; } }
+      for(int i=0;i<2;i++){ vec3 h=w.xyz-uHandP[i].xyz; w.xyz+=h*exp(-dot(h,h)*24.)*1.1*lf; }
+#ifdef REAL
+      w.xz+=bent(root)*.14*lf;
+#endif
+    }
     vP=w.xyz; vN=normalize(mat3(instanceMatrix)*n); vA=aA; vI=iA; vO=open; vR=rip(w.xyz);
     gl_Position=projectionMatrix*viewMatrix*w;
   }`,
     /* glsl */ `
   varying vec3 vP, vN, vR; varying vec4 vA, vI; varying float vO;
   void main(){
+    SWAYS
     vec3 N=normalize(vN); if(!gl_FrontFacing) N=-N;
     float hue=vI.x+vA.w*.10;
     vec3 V=normalize(cameraPosition-vP); float ve=.65+.35*smoothstep(0.,.25,vA.y); vec3 al=mix(vec3(.026,.046,.022),vec3(.058,.082,.036),vA.w)*(.75+.5*fract(vI.y*7.7))*ve*(1.-.35*smoothstep(.05,.0,abs(fract(vA.y*5.)-.5)))*(.55+.45*vA.w); al=fair(al,2.4);
@@ -496,10 +505,16 @@ export const fernMaterial = () =>
     float tip=smoothstep(.55,1.,vA.y), spine=1.-smoothstep(0.,.10,vA.y);
     float run=pow(.5+.5*sin(vA.w*5.-uTime*.5+vI.y*20.),4.);
     c+=vR*(.04+.10*tip);
-    if(uTrip>.01){ float hb=heart(vP); c+=(pal(hue+.12+.2*hb)*(spine*(.02+.16*hb)+tip*.07*hb)+pal(hue+.4)*pow(1.-abs(dot(N,V)),3.)*.02)*uTrip*uTripG; }
+    
+#ifdef REAL
+    gW=wave(vP);
+#endif
+    if(uTrip>.01){ float hb=throb(vP); c+=(hued(hue+.12+.2*hb)*(spine*(.02+.16*hb)+tip*.07*hb)+pal(hue+.4)*pow(1.-abs(dot(N,V)),3.)*.02)*uTrip*uTripG; }
     finish(mist(c,vP),1.);
   }`,
     { side: THREE.DoubleSide },
+    {},
+    { STIR: '(gGo>0.?.3*gGo:a)' },
   );
 
 // ---------- fallen leaves, lying where the baked litter ends: these ones cast their own outline ----------
@@ -839,6 +854,9 @@ export class Grass {
       vec3 p=vec3(rootxz.x,H.r-.03,rootxz.y);
       float gust=textureLod(uNoise,rootxz*.03+uTime*vec2(.012,.03),0.).r;
       vec2 b=fr*(.22+.42*iO.z)+vec2(.2,.6)*(gust-.38)*1.7+vec2(sin(uTime*2.1+iO.x*50.))*.05;
+#ifdef REAL
+      b+=bent(p)*.7; gW=wave(p);
+#endif
       // feet and hands push the blades aside
       vec2 dh=rootxz-uHead.xz; float q=dot(dh,dh); float push=exp(-q*5.); b+=dh*push*5.;
       vec3 td=trod(rootxz); b+=td.xy*1.5*(1.-push);            // and stay bent for a while
@@ -855,7 +873,7 @@ export class Grass {
       float tip=v*v*v; float lucky=step(.93,iO.z); if(uGlade.w>.004){ float gd=length(rootxz-uGlade.xy)/uGlade.z+(nz.r-.5)*.5; col+=pal(hue+.12+.16*gd)*(tip*.8+.10*v)*step(.45,iO.x)*max(0.,1.-gd)*(.55+.45*sin(gd*7.-uTime*.5+iO.y*3.))*uGlade.w*smoothstep(gd*.8,gd*.8+.25,uGlade.w)*.85; }
       col+=pal(hue)*tip*(lucky*.05*(.6+.4*sin(uTime*.6+iO.x*90.))+touch*.10);
       col+=rp*(tip*.22+.04*v);
-      if(uTrip>.01){ float hb=heart(p); col+=pal(hue+.14+.25*hb+.1*iO.x)*(tip*(.02+.24*hb)*step(.35,iO.z)+v*.012*hb)*uTrip*uTripG; }
+      if(uTrip>.01){ float hb=throb(p); col+=hued(hue+.14+.25*hb+.1*iO.x)*(tip*(.02+.24*hb)*step(.35,iO.z)+v*.012*hb)*uTrip*uTripG; }
       vP=p; vC=col; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }`,
       fr,

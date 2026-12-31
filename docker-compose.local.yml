@@ -15,5 +15,6 @@ services:
       - ./src:/w/src:ro
       - ./vendor:/w/vendor:ro
       - ./bake:/w/bake:ro
+      - ./music:/w/music:ro
       - ./.git:/w/.git:ro # only to tell which commit is running (the card and ?bench=1)
       - ./logs:/w/logs

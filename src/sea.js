@@ -141,7 +141,7 @@ export function makeWater(scene) {
       float me=length(vP.xz-uHead.xz); float wk=exp(-me*me*1.3)*(.5+.5*sin(me*16.-t*7.));
       for(int i=0;i<2;i++){ vec3 q=vP-uHandP[i].xyz; wk+=exp(-dot(q,q)*9.)*(.6+.4*sin(length(q)*40.-t*12.)); }
       stir=wk;
-      if(uTrip>.01){ float hb=heart(vP), w3=1.-smoothstep(.0,.20,texture2D(uNoise,vP.xz*.085+sl*.05+vec2(t*.006,-t*.004)).g); c+=mix(vec3(.05,.55,.85),vec3(.55,.16,.85),.5+.5*sin(vP.x*.09+vP.z*.13+t*.05))*(w3*(.05+.42*hb)+web*.10*hb)*(1.-fr)*uTrip*uTripG*exp(-L*.025); }   // the net goes on under the sea
+      if(uTrip>.01){ float hb=flare(vP), w3=1.-smoothstep(.0,.20,texture2D(uNoise,vP.xz*.085+sl*.05+vec2(t*.006,-t*.004)).g); c+=mix(vec3(.05,.55,.85),vec3(.55,.16,.85),.5+.5*sin(vP.x*.09+vP.z*.13+t*.05))*(w3*(.05+.42*hb)+web*.10*hb)*(1.-fr)*uTrip*uTripG*exp(-L*.025); }   // the net goes on under the sea
       c+=rip(vP)*(.04+.25*lace+.08*crest);
       c+=lamps(vP,N)*vec3(.12,.2,.24);
       float al=clamp(smoothstep(0.,.55,dep)*.78+fr*.5+foam*.6+.22,0.,1.); al=mix(al,1.,smoothstep(1.,2.4,dep));

@@ -5,6 +5,7 @@
 // ?shafts=0 and ?contact=0 leave out the two half-size passes that ask how far away things are: moonlight in the mist (BEAMS), and what small things close by keep away (NEAR)
 // ?internal=0.65 fixes how much smaller; otherwise fluid() in main.js chooses, and ?bench=1 takes 0.65
 import * as THREE from '../vendor/three.module.js';
+import { SONG } from './song.js';
 import { COMMON, FRAG_OUT, RECALL, SHAFT, U, linear, waves } from './glsl.js';
 const LEVELS = 5,
   LUM = 64, // the small picture the exposure is read from
@@ -143,6 +144,7 @@ export class Post {
     this.r = renderer;
     this.taa = this.shafts = this.contact = this.bloom = this.auto = true;
     this.speed = 1; // of the exposure
+    this.hold = 0; // 1: it stays as it is, see song.js
     // the dials. bloom: how much of the light the lens spreads, wide: how much of each size of glow comes from the next wider one, shine: how bright the mist is where the moon gets in
     // between the crowns, gain: times the exposure
     this.dials = {
@@ -219,7 +221,7 @@ export class Post {
     const px = () => ({ t: { value: null }, uPx: { value: new THREE.Vector2() } });
     this.first = pass(DOWN, px(), { defines: { FIRST: '' } });
     this.down = pass(DOWN, px());
-    this.up = pass(UP, { ...px(), uWide: D.wide }, { transparent: true });
+    this.up = pass(UP, { ...px(), uWide: { value: 0 } }, { transparent: true });
     this.lum = target(LUM, LUM, { generateMipmaps: true, minFilter: THREE.LinearMipmapNearestFilter });
     // whole floats: with half of them a slow step would be too small to count, and the exposure would stick
     const one = { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
@@ -414,7 +416,11 @@ export class Post {
     if (this.contact) U.uConS.value.z = 1;
     L.tHdr.value = full;
     L.tGlow.value = bloom ? glow[0].texture : null;
-    L.uBloom.value = bloom ? dials.bloom.value : 0;
+    // every kick of the music opens the bloom, see song.js
+    const [most, far] = SONG.kick.bloom,
+      up = (v, to) => v + Math.max(to - v, 0) * U.uKick.value;
+    this.up.uniforms.uWide.value = up(dials.wide.value, far);
+    L.uBloom.value = bloom ? up(dials.bloom.value * (1 + U.uPeak.value), most) : 0;
     L.uAuto.value = +auto;
     L.uAsked.value = +(g.x !== 1 || g.y !== 1 || g.z !== 0 || rim.x > 0 || rim.y > 0);
     for (const o of over) o.visible = true;
@@ -426,7 +432,7 @@ export class Post {
       this.meter.uniforms.t.value = full;
       this.draw(this.meter, this.lum);
       u.tWas.value = this.exp[0].texture;
-      u.uDt.value = this.fresh ? -1 : dt * this.speed;
+      u.uDt.value = this.fresh ? -1 : dt * this.speed * (1 - this.hold);
       this.fresh = false;
       this.draw(this.adapt, this.exp[1]);
       this.exp.reverse();

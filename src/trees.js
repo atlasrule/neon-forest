@@ -1339,13 +1339,18 @@ export const treeMaterial = (kind) =>
     KINDS +
       /* glsl */ `
   invariant gl_Position;
+  float bow(float h){ return .018*h*clamp(h*.3,0.,1.); }      // how far a wave bends a tree this high up
   attribute vec4 aA, iA, iB; attribute float aO; uniform vec2 uDim[${NS}];
   varying vec3 vP, vN, vR, vO; varying vec4 vA, vI; varying float vS, vH, vT, vAO, vIn;
   void main(){
     if(CARD(aA.w>2.5)){ // a photograph of the tree, turned towards you
       vec3 o=instanceMatrix[3].xyz; vec2 t=normalize(uHead.xz-o.xz); float s=length(instanceMatrix[0].xyz); vec3 rt=vec3(t.y,0.,-t.x);
       vec2 l=vec2(dot(instanceMatrix[0].xz,t),dot(instanceMatrix[2].xz,t)); vH=fract(atan(l.x,l.y)/6.28318)*8.;      // which of the eight photographs shows this side
-      vec2 dm=uDim[int(iB.z+.5)]; vec3 q=vec3(position.x*dm.x,position.y>.5?dm.y:-.1,0.); vP=o+rt*q.x*s+instanceMatrix[1].xyz*q.y; vN=vec3(t.x,1.,t.y); vR=rip(vP); vO=q; vA=aA; vI=iA; vT=iB.z; vAO=1.; vS=vIn=0.; gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); return; }
+      vec2 dm=uDim[int(iB.z+.5)]; vec3 q=vec3(position.x*dm.x,position.y>.5?dm.y:-.1,0.); vP=o+rt*q.x*s+instanceMatrix[1].xyz*q.y;
+#ifdef REAL
+      vP.xz+=bent(o)*bow(q.y*s);
+#endif
+      vN=vec3(t.x,1.,t.y); vR=rip(vP); vO=q; vA=aA; vI=iA; vT=iB.z; vAO=1.; vS=vIn=0.; gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); return; }
     vec4 w=instanceMatrix*vec4(position,1.);
     vec3 root=instanceMatrix[3].xyz; float hgt=max(w.y-root.y,0.), leaf=step(.5,aA.w), rad=length(aA.yz);
     float thin=leaf>.5?1.:1.-smoothstep(.01,.10,rad);
@@ -1353,6 +1358,9 @@ export const treeMaterial = (kind) =>
     vec2 sway=vec2(sin(ph),cos(ph*.83+1.))*.0016*hgt*hgt;
     sway+=vec2(sin(uTime*.9+aA.x*1.7+iA.y*9.),cos(uTime*.8+aA.x*1.5))*.014*thin*min(hgt*.3,1.);
     w.xz+=sway;
+#ifdef REAL
+    w.xz+=bent(root)*(bow(hgt)+.05*thin*min(hgt*.3,1.));
+#endif
     float at=uTime-iA.z; float hit=exp(-at*1.1)*step(0.,at)*smoothstep(1.,3.5,distance(w.xyz,uHead)); w.xz+=normalize(w.xz-root.xz+1e-3)*.025*hit*sin(at*9.)*min(hgt*.3,1.)*thin;
     float wil=1.-step(.5,abs(iB.w-1.)); if(wil>.5&&thin>.5){ float dn=smoothstep(3.6,8.5,aA.x); w.xz+=(vec2(sin(uTime*.62+root.x+position.x*1.3+position.z*.7),cos(uTime*.53+root.z+position.z*1.2-position.x*.6))*.075+vec2(sin(uTime*1.35+position.x*3.1),sin(uTime*1.2+position.z*3.3))*.016)*dn*dn; for(int i=0;i<2;i++){ vec3 h=w.xyz-uHandP[i].xyz; w.xz+=h.xz*exp(-dot(h,h)*9.)*1.2; } }
     if(leaf>.5){ float fl=(aA.w-1.)*mix(1.,.22,wil); w.xyz+=vec3(sin(uTime*1.3+aA.z*50.),sin(uTime*1.+aA.z*90.)*.7,cos(uTime*1.2+aA.z*70.))*.022*fl; }
@@ -1377,6 +1385,10 @@ export const treeMaterial = (kind) =>
   // follow a coordinate across the surface: gives the bark its grain direction without storing one
   vec3 grad(vec3 dx,vec3 dy,vec3 N,float f){ vec3 a=cross(dy,N),b=cross(N,dx); float d=dot(dx,a); return sign(d)*(dFdx(f)*a+dFdy(f)*b)/max(abs(d),1e-9); }
   void main(){
+    SWAYS
+#ifdef REAL
+    gW=wave(vP);
+#endif
     if(CARD(vA.w>2.5)){ // the same light and the same leaf colours as the real tree, read from its photographs
       float ig=GRAIN; float view=mod(floor(vH+.5+(ig-.5)*.35),8.); vec2 uv=vec2((vT+vA.y)/${NS}.,(view+vA.z)/8.), ux=dFdx(vec2(vA.y/${NS}.,vA.z/8.)), uy=dFdy(vec2(vA.y/${NS}.,vA.z/8.));
       vec4 t=textureGrad(uImp,uv,ux,uy); float a=clamp((t.a-.40)*3.2+.5,0.,1.); if(a<.05) discard;
@@ -1397,7 +1409,7 @@ export const treeMaterial = (kind) =>
       lc*=share(al*3.,(al*al*vec3(9.5,10.5,6.)+al*.30)*2.9*b.b*(.55+.9*into*into*into));
 #endif
       lc+=pal(hue)*b.r*.010*(.25+.75*sh); lc=over(lc,glossK(vP,N,V,.6,.035,gSh),.25*ao);
-      vec3 c=mix(vec3(.078,.066,.056)*li*3.6*mix(.65,1.,sh),lc,lf); if(uTrip>.01) c+=pal(hue+.10+.18*heart(vP))*lf*sh*(.004+.040*heart(vP))*uTrip*uTripG; finish(mist(c+vR*.04,vP),a); return; }
+      vec3 c=mix(vec3(.078,.066,.056)*li*3.6*mix(.65,1.,sh),lc,lf); if(uTrip>.01) c+=hued(hue+.10+.18*heart(vP))*lf*sh*(.004+.040*flare(vP)+.08*gW)*uTrip*uTripG; finish(mist(c+vR*.04,vP),a); return; }
     vec3 V=cameraPosition-vP; float L=length(V); V/=L;
 #ifdef PREDONE
     if(uFirst>.5)
@@ -1473,7 +1485,7 @@ export const treeMaterial = (kind) =>
       c+=pal(hue)*b.r*b.r*(.010+.085*near)*gH*(.25+.75*vAO)*(.35+.65*tide);
       c+=pal(hue+.15)*b2.r*(1.-.6*b.r)*(.003+.036*near*tide)*gH*(.5+.5*vAO);
       c+=pal(hue)*vS*(.035+1.35*b.r)+vec3(.9,1.,1.)*vS*vS*b.r*b.r*.30+vR*(.08+.7*b.r);
-      if(uTrip>.01){ float hb=heart(vP); c+=(pal(hue+.10+.18*hb)*b.r*(.020+.20*hb)+pal(hue+.42)*b2.r*(1.-b.r)*.055*hb+pal(hue*1.0+nv*.6+flow)*pow(1.-nv,2.)*.020)*uTrip*uTripG*(.4+.6*vAO)*gH; }
+      if(uTrip>.01){ float hb=unlit(flare(vP),vS); c+=(hued(hue+.10+.18*hb)*b.r*(.020+.20*hb+.40*unlit(gW,vS))+pal(hue+.42)*b2.r*(1.-b.r)*.055*hb+pal(hue*1.0+nv*.6+flow)*pow(1.-nv,2.)*.020)*uTrip*uTripG*(.4+.6*vAO)*gH; }
     } else {
       if(!gl_FrontFacing) N=-N;
       float weld=sat(-vA.w), rad=length(vA.yz), thick=smoothstep(.012,.09,rad);
@@ -1541,7 +1553,7 @@ export const treeMaterial = (kind) =>
 #endif
          vec2(atan(vA.z,vA.y)*rad,vA.x)*13., id=floor(sq); vec2 h=h22(id+vI.y*31.); float sz=.10+.17*h.y*h.y, cl=smoothstep(.56,.72,texture2D(uNoise,vec2(sq.x*.030,sq.y*.021)+vI.y*3.).r), d=length(fract(sq)-.5-(h-.5)*.5)/sz; float dot_=smoothstep(1.,.25,d)*.7+exp(-d*d*.9)*.3; c+=mix(pal(hue+.10),vec3(.8,.95,1.),.25)*dot_*step(.35,h.x)*cl*(.012*near+.62*vS)*(1.-moss*.6); } }
       c+=vR*(fur*.5+.02+pow(1.-nv,2.)*.08);
-      if(uTrip>.01){ float hb=heart(vP); c+=pal(hue+.25*run)*fur*(.010+.11*hb*hb)*uTrip*uTripG;
+      if(uTrip>.01){ float hb=unlit(flare(vP),vS); c+=hued(hue+.25*run)*fur*(.010+.11*hb*hb)*uTrip*uTripG;
         // and now and then one tree lights a living wire around itself, from the root up
         float lit=smoothstep(1.4,3.,vH); if(lit>0.){ float an=atan(vA.z,vA.y)/6.28318, fr=(vH-1.4)*2.6; vec4 ww=textureLod(uNoise,vec2(vA.x*.09,vI.y),4.); float e=0.; for(int i=0;i<3;i++){ float u=an*(i==1?-1.:1.)+vA.x*(i==0?.31:.23)+(ww.r-.5)*1.3+float(i)*.36+.02*sin(vA.x*9.); u=abs(fract(u)-.5); float dd=u*6.28318*rad, pw=max(fwidth(vA.x),.0005); e+=(1.-smoothstep(min(.010,rad*.16),min(.010,rad*.16)+pw*2.,dd))*2.4+exp(-dd*14.)*.22*smoothstep(.02,.10,rad); }
           e*=lit*thick*(1.-smoothstep(fr*2.-.8,fr*2.,vA.x)); c+=pal(hue+.12*sin(vA.x*.7-uTime*.3)+.05)*e*(.55+.45*hb)*uTrip*uTripG; } }
@@ -1557,5 +1569,5 @@ export const treeMaterial = (kind) =>
     // wood is closed all round: its far side is never seen
     { side: kind === 3 ? THREE.FrontSide : THREE.DoubleSide, alphaToCoverage: kind !== 3 },
     { uLeafA: U.uLeafA, uLeafB: U.uLeafB, uBark: U.uBark, uSkin: U.uSkin, uImp: IMP, uImq: IMQ, uDim: DIM },
-    kind === 2 ? { KIND: 2, LEAFY: '', STIR: '.12' } : { KIND: kind },
+    kind === 2 ? { KIND: 2, LEAFY: '', STIR: '(.12+.2*gGo)' } : { KIND: kind, STIR: '(gGo>0.?.3*gGo:a)' },
   );

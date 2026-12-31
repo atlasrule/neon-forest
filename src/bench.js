@@ -65,6 +65,7 @@ export async function bench({ w, frame, parts, away, lite }) {
   const stand = async ([, x, z, y]) => {
     w.go(x, z);
     w.look(y, -0.05);
+    if (q.has('song')) w.song?.again(+q.get('song')); // ?real=1&song=50 : every place hears the same bars, and has the same waves running through it
     await run(WARM);
   };
   w.begin(false);

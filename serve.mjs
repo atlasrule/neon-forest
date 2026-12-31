@@ -19,6 +19,7 @@ const root = dirname(fileURLToPath(import.meta.url)),
     '.json': 'application/json',
     '.png': 'image/png',
     '.webp': 'image/webp',
+    '.flac': 'audio/flac',
   };
 // which version is being served: the last commit, and a short print of the code itself, so that two runs with different edits are never taken for the same
 const version = () => {
@@ -163,7 +164,7 @@ const perf = async (q, s) => {
   }
 };
 // only what the page needs, spelled exactly: no logs, keys, tools or this file
-const OPEN = /^\/(index\.html|(src|vendor|bake)\/\w[\w.-]*\.(js|mjs|json|webp|bin))$/;
+const OPEN = /^\/(index\.html|(src|vendor|bake)\/\w[\w.-]*\.(js|mjs|json|webp|bin)|music\/\w[\w.-]*\.flac)$/;
 const h = async (q, s) => {
   s.setHeader('x-content-type-options', 'nosniff');
   if (q.method === 'POST' && q.url === '/perf') return perf(q, s);
