@@ -9,7 +9,13 @@ const put = (f, b) => {
   writeFileSync(join(out, f), b);
   if (/\.(js|mjs|json|html)$/.test(f)) writeFileSync(join(out, f + '.gz'), gzipSync(b, { level: 9 }));
 };
-const OK = { src: /^[\w.-]+\.m?js$/, vendor: /^[\w.-]+\.js$/, bake: /^(\w+\.(webp|bin)|info\.json)$/ };
+const OK = {
+  src: /^[\w.-]+\.m?js$/,
+  vendor: /^[\w.-]+\.js$/,
+  bake: /^(\w+\.(webp|bin)|info\.json)$/,
+  music: /^\w+\.flac$/,
+};
+const song = (f) => sha(readFileSync(f), 'hex').slice(0, 12);
 const trees = sha(readFileSync('bake/trees.bin'), 'hex').slice(0, 12);
 // Cloudflare tells browsers to keep scripts for hours, so their folder is named after what is in them: a new version is a new address, and all its files belong together
 // With STORE set, the big files are kept in Cloudflare R2 under names made from their content (deploy.sh puts them there); the copies in here answer only if that fails
@@ -18,12 +24,14 @@ if (STORE && !/^https:\/\/[\w.-]+(:\d+)?$/.test(STORE)) throw Error('STORE shoul
 const far = !STORE
   ? {}
   : Object.fromEntries(
-      readdirSync('bake')
-        .filter((f) => /^\w+\.(webp|bin)$/.test(f))
-        .map((f) => [
-          `bake/${f}`,
-          `${STORE}/${f.replace('.', `-${sha(readFileSync(join('bake', f)), 'hex').slice(0, 12)}.`)}`,
-        ]),
+      ['bake', 'music'].flatMap((d) =>
+        readdirSync(d)
+          .filter((f) => /^\w+\.(webp|bin|flac)$/.test(f))
+          .map((f) => [
+            `${d}/${f}`,
+            `${STORE}/${f.replace('.', `-${sha(readFileSync(join(d, f)), 'hex').slice(0, 12)}.`)}`,
+          ]),
+      ),
     );
 const code =
     'src-' +
@@ -42,7 +50,7 @@ for (const [d, ok] of Object.entries(OK)) {
   mkdirSync(join(out, to(d)), { recursive: true });
   for (const f of readdirSync(d)) {
     if (f.startsWith('.') || !ok.test(f)) continue;
-    if (d === 'bake' && f !== 'info.json') {
+    if (d === 'music' || (d === 'bake' && f !== 'info.json')) {
       copyFileSync(join(d, f), join(out, d, f));
       continue;
     }
@@ -52,6 +60,11 @@ for (const [d, ok] of Object.entries(OK)) {
       if (n === t) throw Error('trees.bin is no longer fetched the way this script expects');
       t = n.replace('const FAR = {};', `const FAR = ${JSON.stringify(far)};`);
       if (STORE && t === n) throw Error('load.js no longer has a place for the far addresses');
+    }
+    if (d === 'src' && f === 'song.js') {
+      const n = t.replace(/'(music\/\w+\.flac)'/, (_, m) => `'${m}?${song(m)}'`);
+      if (n === t) throw Error('the song is no longer fetched the way this script expects');
+      t = n;
     } // its address changes with its content, so it can be cached for good
     put(`${to(d)}/${f}`, t);
   }
@@ -64,6 +77,7 @@ writeFileSync(
   readdirSync(join(out, 'bake'))
     .filter((f) => /\.(webp|bin)$/.test(f))
     .map((f) => `"/bake/${f}?${f === 'trees.bin' ? trees : id}" big;\n`)
+    .concat(readdirSync(join(out, 'music')).map((f) => `"/music/${f}?${song('music/' + f)}" big;\n`))
     .join(''),
 );
 const page = readFileSync('index.html', 'utf8'),

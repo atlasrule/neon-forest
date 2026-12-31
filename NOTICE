@@ -7,4 +7,7 @@ Neon Forest comes under two licences, both for non-commercial use only:
   and pictures, recordings and videos made of the world):
   Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0), see LICENSE-ART.txt
 
+The music (music/) was composed by AhmetTumis (https://github.com/AhmetTumis), who keeps all rights to it. It is played here with
+the composer's permission; the two licences above do not cover it, so ask the composer before you use it elsewhere.
+
 vendor/ holds three.js, which is not ours: MIT licence, see vendor/LICENSE-three.txt

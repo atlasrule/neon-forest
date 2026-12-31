@@ -9,7 +9,7 @@ let got = 0,
   tell = () => {};
 const asked = new Map();
 export const share = () => (open || !all || got >= all ? null : got / all); // how much is here; null while nobody can know, and once it is over
-const ask = (u) => {
+export const ask = (u) => {
   const far = FAR[u.split('?')[0]];
   return far
     ? fetch(far, { credentials: 'omit' })

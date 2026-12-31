@@ -3,11 +3,11 @@ A night forest beside a glowing sea, for Meta Quest 3, computers and phones. It 
 
 **Walk in: https://forest.berkaylabs.com**
 
-Everything in it is made by code: no downloaded textures, models or sounds. The grown trees and the traced moonlight are kept in `bake/`, so that it opens quickly; the rest is made while it loads.
+Everything in it is made by code: no downloaded textures, models or sounds. The one exception is the song of `?real=1`, composed by AhmetTumis. The grown trees and the traced moonlight are kept in `bake/`, so that it opens quickly; the rest is made while it loads.
 
 ## Made by
 - [atlasrule](https://github.com/atlasrule): the forest and its world
-- [AhmetTumis](https://github.com/AhmetTumis): real mode with its lighting and Mods menu, the performance card and the benchmark
+- [AhmetTumis](https://github.com/AhmetTumis): real mode with its lighting and Mods menu, the performance card and the benchmark; composed the music and made the trip follow it
 
 ## Run
 You need [Node.js](https://nodejs.org). There is nothing else to install and no build step.

@@ -3,6 +3,7 @@
 !src
 !vendor
 !bake
+!music
 !docker/build.mjs
 !docker/nginx.conf
 **/.*

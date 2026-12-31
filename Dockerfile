@@ -4,6 +4,7 @@ COPY index.html ./
 COPY src src
 COPY vendor vendor
 COPY bake bake
+COPY music music
 COPY docker/build.mjs ./
 ARG STORE=
 RUN STORE="$STORE" node build.mjs dist

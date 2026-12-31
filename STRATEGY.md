@@ -17,7 +17,7 @@
 4. **One light model.** Moon with soft shadow, sky as image-based light, neon as directed bounce light, wet highlights. Every material calls the same functions.
 5. **Dark first.** Emission is small and comes from inside things: gills, veins, edges. Light on surfaces does the rest.
 6. **Nature's rules.** Jellyfish live in water. Mushrooms follow real species.
-7. **Quiet first, and no music.** Sea and air are the bed. No melody, chords or drones. Every other sound is small, natural, has a visible cause and starts with it.
+7. **Quiet first, and no music** (only a trip in `?real=1` has a song of its own). Sea and air are the bed. No melody, chords or drones. Every other sound is small, natural, has a visible cause and starts with it.
 8. **Invite, never compete.** Things rest dim. What you approach or look at wakes slowly and settles again when you leave. Nothing flashes, chases or performs on its own; rare events stay far away.
 
 ## Budget (Quest 3, 72 Hz)

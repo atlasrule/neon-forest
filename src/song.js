@@ -1,3 +1,4 @@
+import { ask } from './load.js';
 // ?real=1 on a computer: one piece of music for the trip, from the first note to the last. Eat a trip mushroom and it plays; how strong the trip is, its heartbeat
 // and its colours are read off the music's own clock, never off the game's, which is held back whenever a frame takes long.   ?music=0 : trips without it, as in the default mode
 // ?song=44 : it begins at 44 s as soon as you walk in. With ?bench=1 there is no sound, and its clock follows the frames
@@ -129,7 +130,7 @@ export class Song {
   }
   // ---------- the file ----------
   fetch() {
-    return (this.file ||= fetch(SONG.file).then((r) => {
+    return (this.file ||= ask(SONG.file).then((r) => {
       if (!r.ok) throw Error(SONG.file + ' ' + r.status);
       return r.arrayBuffer();
     }));
