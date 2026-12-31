@@ -25,3 +25,4 @@ CLAUDE.local.md
 .idea/
 *.log
 *.tar.gz
+.wrangler/

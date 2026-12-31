@@ -15,6 +15,6 @@ rsync -az --delete --exclude='.*' src vendor bake music docker index.html Docker
 rsync -az .dockerignore "$HOST:$FOLDER/"
 ssh "$HOST" "cd '$FOLDER' && STORE='$STORE' docker compose up -d --build --wait --quiet-pull && docker ps --filter name=neon-forest --format '{{.Names}} {{.Status}}'"
 # the page works either way, but say so if the far copies cannot be used by it
-[ -z "$STORE" ] || for a in $(curl -s --compressed "$SITE/$(curl -s "$SITE/" | grep -oE 'src-[0-9a-f]+' | head -1)/load.js" | grep -oE "$STORE/[a-zA-Z0-9.-]+"); do
+[ -z "$STORE" ] || for a in $(curl -s --compressed "$SITE/$(curl -s "$SITE/" | grep -oE 'src-[0-9a-f]+' | head -1)/load.js" | grep -oE "$STORE/[a-zA-Z0-9._-]+"); do
   curl -s -o /dev/null -H "Origin: $SITE" -w "${a##*/} %{http_code} %{size_download} bytes, %{time_total} s\n" "$a"
 done
